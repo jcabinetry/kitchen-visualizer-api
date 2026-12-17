@@ -231,6 +231,13 @@ test("conversation test sends the kitchen and full original catalog image to the
   assert.match(prompt,/upper, base, tall and island cabinet door/);
   assert.match(prompt,/Sage #778372/);assert.match(prompt,/Walnut #8a6648/);
   assert.match(prompt,/tall hinged door and a shorter matching drawer sample/);
+  assert.match(prompt,/cabinet doors and drawers CLOSED/);
+  assert.match(prompt,/open or partly open cabinet door shut/);
+  assert.match(prompt,/door or drawer front is missing, fit a new matching closed front in that SAME opening/);
+  assert.match(prompt,/framed cabinet-box openings within a run of doors as enclosed storage/);
+  assert.match(prompt,/preserve standalone decorative shelves and intentional open niches/);
+  assert.match(prompt,/Do not add new cabinet boxes or change the kitchen layout/);
+  assert.doesNotMatch(prompt,/Keep open shelves open/);
   assert.doesNotMatch(prompt,/locator color|chroma key|Change only the countertops/);
   assert.equal(r.data.projectionSummary,undefined);
 });
