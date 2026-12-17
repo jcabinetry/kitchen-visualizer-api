@@ -43,6 +43,26 @@ export async function previewFrameMatches(base64,requestedSize){
     return meta.width===w&&meta.height===h;
   }catch{return false;}
 }
+// A finish chip is a material/color sample, not another door design.
+// A central texture crop removes surrounding rails, stiles, frames and margins.
+export async function finishMaterialTile(reference){
+  if(!imageRef(reference))return null;
+  try{
+    const normalized=await sharp(Buffer.from(reference.split(",")[1],"base64")).rotate().flatten({background:"#ffffff"}).png().toBuffer();
+    const meta=await sharp(normalized).metadata();
+    if(!meta.width||!meta.height)return null;
+    const side=Math.max(1,Math.floor(Math.min(meta.width,meta.height)*0.48));
+    const pixels=await sharp(normalized).extract({left:Math.floor((meta.width-side)/2),top:Math.floor((meta.height-side)/2),width:side,height:side}).resize(256,256,{fit:"fill"}).png().toBuffer();
+    return "data:image/png;base64,"+pixels.toString("base64");
+  }catch{return null;}
+}
+export function catalogDepthRule(type){
+  const key=String(type||"").toLowerCase();
+  if(key==="raised")return "The center panel of BOTH base and upper cabinet doors must visibly project forward, with the exact raised-panel bevel/transition of image 2. Show natural highlight on the raised face and relief shadows at the bevel in BOTH painted and stained wood finishes. Do not substitute a recessed Shaker panel or a flat slab on any base door.";
+  if(key==="inset")return "The center panel of BOTH base and upper cabinet doors must visibly sit behind the surrounding frame, with the exact recess outline and transitions of image 2. Never replace lower door geometry with a raised center, smooth slab, or a generic Shaker design.";
+  if(key==="slab")return "ALL base and upper door faces are continuous slab faces matching image 2: remove every former rail, stile, recessed panel, applied molding and decorative groove from every door face. Lower doors cannot retain their old framed design.";
+  return "Use the exact visible panel depth, transitions, bevel shape and frame geometry of image 2 on BOTH base and upper cabinet doors. Never simplify or retain a different lower-door profile.";
+}
 export function heightInstruction(value){
   return /extend.*ceiling/i.test(String(value||""))?"Extend ONLY the existing upper cabinets upward to the ceiling within their original horizontal footprint; preserve the kitchen layout, appliances, and all lower cabinets. Match the new door geometry and finish.":"Preserve existing cabinet box sizes and heights.";
 }
@@ -63,7 +83,7 @@ export async function profileGuide(type){
   cache.set(type,png);return png;
 }
 export function applyCatalogInstructions(body,refs,details){
-  const attachments=[["Original customer kitchen: the only IMAGE TO EDIT. Preserve its exact composition, layout and all unselected pixels.",true],[refs.doorSource?"Selected original catalog door photograph: exact door geometry.":"Selected cabinet-door master: exact door geometry.",true],[refs.drawerSource?"Selected original catalog drawer photograph: exact drawer geometry.":"Selected drawer-front master: exact drawer geometry.",refs.drawer],["Upper finish swatch: color/material only.",refs.upper],["Base finish swatch: color/material only.",refs.base],["Countertop reference: material only.",refs.countertop],["Backsplash reference: material only.",refs.backsplash],["Flooring reference: material only.",refs.flooring]];
+  const attachments=[["Original customer kitchen: the only IMAGE TO EDIT. Preserve its exact composition, layout and all unselected pixels.",true],[refs.doorSource?"Selected original catalog door photograph: exact door geometry.":"Selected cabinet-door master: exact door geometry.",true],[refs.drawerSource?"Selected original catalog drawer photograph: exact drawer geometry.":"Selected drawer-front master: exact drawer geometry.",refs.drawer],["Upper finish swatch: color/material only. Cropped texture tile, never a door design.",refs.upper],["Base finish swatch: color/material only. Cropped texture tile, never a door design.",refs.base],["Countertop reference: material only.",refs.countertop],["Backsplash reference: material only.",refs.backsplash],["Flooring reference: material only.",refs.flooring]];
   let order=0,labels=[],indices={};
   const keys=["kitchen","door","drawer","upper","base","countertop","backsplash","flooring"];
   attachments.forEach(([label,present],i)=>{if(present){indices[keys[i]]=++order;labels.push(order+". "+label);}});
@@ -76,16 +96,20 @@ ATTACHMENTS IN ACTUAL ORDER:
 ${labels.join("\n")}
 
 PRIMARY REQUIRED CHANGE: Replace EVERY existing removable cabinet door face with the exact selected catalog design in image 2 (${details.doorName}). The original kitchen is the authority for cabinet boxes, openings, counts, room and perspective, NOT the old door profile. The selected original catalog photograph, if attached, is the authority for door profile geometry; an inferred description may clarify ambiguous depth but must never override clear visible details. Do not copy reference wood color or framing. Change the old rail/stile arrangement, panel depth, bevels, grooves and surface geometry wherever necessary to replicate the selected door. Match the visible contour, frame proportions, profile sequence, panel outline and depth direction. Do not merely recolor old doors or use a generic replacement.
+ONE DOOR PROFILE, TWO FINISH GROUPS. The selected geometry in image 2 is the same for every door, regardless of color, wood species, stain, paint, size or location. Treat all base and upper doors as the same catalog model scaled only to fit the existing openings.
+BASE / LOWER DOOR REPLACEMENT FIRST: Replace every hinged base door with the exact selected door profile from image 2, including beneath drawers, left and right of the range, around the sink, below countertops, on the island and peninsula, on tall storage and on partly visible edge cabinets. Remove the old lower door face pattern entirely; do not merely stain or refinish an existing lower face. A different base color never justifies a different door construction.
+UPPER / WALL DOOR REPLACEMENT: Apply the identical selected door profile to every upper hinged door. Base and upper panel relief, rail and stile profiles, edge and bevel detail must match one another and image 2 even when the finishes differ.
 Door construction: ${details.doorConstructionType||"match reference"}.
+${catalogDepthRule(details.doorConstructionType)}
 Door profile: ${body.catalogDoorProfileDescription||"match image 2"}.
 Avoid: ${body.catalogDoorProfileMustAvoid||"old door profile and generic substitutes"}.
 
-DRAWER FRONTS: ${indices.drawer?"Replace every drawer front with the exact drawer-front design in image "+indices.drawer+". Match its independent profile, relief, proportions, and bevels.":"No separate drawer-front master is attached. Match the selected door family's design adapted naturally to drawer-front proportions. Do not take geometry from a finish swatch."}
+DRAWER FRONTS: ${indices.drawer?"Replace every drawer front with the exact drawer-front design in image "+indices.drawer+". Match its independent profile, relief, proportions, and bevels. This reference is ONLY for separate drawer fronts, never for the hinged base doors directly below drawers.":"No separate drawer-front master is attached. Match the selected door family's design adapted naturally to drawer-front proportions. Do not take geometry from a finish swatch."}
 ${indices.drawer?"Drawer profile: "+(body.catalogDrawerProfileDescription||"match reference")+". Avoid: "+(body.catalogDrawerProfileMustAvoid||"generic substitutions"):""}
 
-UPPER FINISH: ${details.upperName} ${details.upperHex||""}. ${indices.upper?"Match material/color in image "+indices.upper+".":""} Apply to every upper face, frame, end panel, filler and trim.
-BASE FINISH: ${details.baseName} ${details.baseHex||""}. ${indices.base?"Match material/color in image "+indices.base+".":"Use the upper finish reference when the same finish is chosen."} Apply to ALL lower cabinets, island, peninsula, drawer fronts, frames, toe kicks, and exposed sides.
-Finish images cannot change door geometry.
+UPPER FINISH: ${details.upperName} ${!indices.upper&&details.upperHex||""}. ${indices.upper?"Match the actual material and color in cropped texture image "+indices.upper+"; apply to the SAME specified door geometry.":""} Apply to every upper face, frame, end panel, filler and trim.
+BASE FINISH: ${details.baseName} ${!indices.base&&details.baseHex||""}. ${indices.base?"Match the actual material and color in cropped texture image "+indices.base+"; apply to the SAME specified door geometry.":"Use the upper finish reference when the same finish is chosen."} Apply to ALL lower cabinets, island, peninsula, drawer fronts, frames, toe kicks, and exposed sides.
+Finish texture images supply only color, stain, sheen and visible grain. Do not infer or copy any cabinet shape from a finish tile. Stained wood must retain the same physical panel relief as painted doors.
 
 ${heightInstruction(body.upperHeight)}
 Hardware: ${body.hardware||"Preserve existing hardware appearance and placement"}. Keep placement natural and consistent.
@@ -93,5 +117,5 @@ ${surface("countertop","countertops")}
 ${surface("backsplash","backsplash")}
 ${surface("flooring","flooring")}
 
-LOCKED SCENE: Do not move or add cabinet boxes, openings, doors, drawers, appliances, countertops, walls, windows, sink, decor or lighting. Keep the identical camera, lens, field of view and framing. No added sink, island, appliances, cabinets, walls or windows. Only the selected door and drawer surface geometry, finishes, hardware, optional upper extension and selected surfaces may change. Final check: if viewed as a before/after overlay, permanent landmarks must align at the same image coordinates and the selected door profile must be visible across the original cabinetry, not merely a color change.`;
+LOCKED SCENE: Do not move or add cabinet boxes, openings, doors, drawers, appliances, countertops, walls, windows, sink, decor or lighting. Keep the identical camera, lens, field of view and framing. No added sink, island, appliances, cabinets, walls or windows. Only the selected door and drawer surface geometry, finishes, hardware, optional upper extension and selected surfaces may change. Final check: if viewed as a before/after overlay, permanent landmarks must align at the same image coordinates and the selected door profile must be visible on EVERY lower hinged door as clearly as it is on every upper hinged door. Inspect the doors beneath the drawers, under the sink and beside the range individually. If any lower door looks like a different profile (even if the color is correct), correct its geometry before finalizing.`;
 }

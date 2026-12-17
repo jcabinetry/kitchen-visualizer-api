@@ -1,5 +1,5 @@
 import {getGenerationQuota,reserveGeneration,finishGeneration} from "./_lib/generationQuota.js";
-import {profileType,profileInstruction,profileGuide,selection,isCustom,imageRef,heightInstruction,imageEditSize,previewFrameMatches} from "./_lib/cabinetRendering.js";
+import {profileType,profileInstruction,profileGuide,selection,isCustom,imageRef,heightInstruction,imageEditSize,previewFrameMatches,finishMaterialTile} from "./_lib/cabinetRendering.js";
 export const config = {
   api: {
     bodyParser: {
@@ -77,24 +77,11 @@ export default async function handler(req, res) {
       isCustom(island) && !!imageRef(islandCustomColorImage);
 
     if((isCustom(color)&&!hasMainCustom)||(isCustom(island)&&!hasBaseCustom))return res.status(400).json({error:"Upload the selected custom cabinet finish image again."});
-    const mainBase64 = hasMainCustom
-      ? stripDataUrl(mainCustomColorImage)
-      : null;
-
-    const baseBase64 = hasBaseCustom
-      ? stripDataUrl(islandCustomColorImage)
-      : null;
-
-    const mainMime = hasMainCustom
-      ? getMimeType(mainCustomColorImage, "image/jpeg")
-      : "image/jpeg";
-
-    const baseMime = hasBaseCustom
-      ? getMimeType(islandCustomColorImage, "image/jpeg")
-      : "image/jpeg";
-
-    const mainExt = getExt(mainMime);
-    const baseExt = getExt(baseMime);
+    const mainMaterialRef=hasMainCustom?await finishMaterialTile(mainCustomColorImage):null;
+    const baseMaterialRef=hasBaseCustom?await finishMaterialTile(islandCustomColorImage):null;
+    if((hasMainCustom&&!mainMaterialRef)||(hasBaseCustom&&!baseMaterialRef))return res.status(400).json({error:"Could not read the selected cabinet finish image."});
+    const mainBase64=stripDataUrl(mainMaterialRef),baseBase64=stripDataUrl(baseMaterialRef);
+    const mainMime="image/png",baseMime="image/png",mainExt="png",baseExt="png";
 
     const upperColorText = hasMainCustom
       ? "the uploaded upper cabinet reference image"
@@ -174,7 +161,7 @@ Do NOT:
 Change the selected door and drawer profile, cabinet finish colors, hardware appearance, and the countertop, backsplash, or flooring only when those options are selected.
 
 CABINET GROUPS:
-Treat the cabinets as exactly two finish groups.
+Treat the cabinets as exactly two FINISH groups, but ONE identical door profile on every upper, lower and tall hinged cabinet door. Color and wood stain must never change the selected geometry.
 
 GROUP 1: UPPER / WALL CABINETS
 Upper cabinets means every cabinet mounted above the countertops.
@@ -242,6 +229,7 @@ The customer selected this door style:
 ${selectedStyle}
 
 PRIMARY REQUIRED CHANGE: ${profileInstruction(selectedStyle)}
+BASE DOORS FIRST: Replace every hinged base door face in the entire kitchen with the selected door profile, including the doors below drawers, under the sink, beside the range, on the island and at the image edges. The lower doors must have the exact same panel depth, rail/stile geometry and bevels as the upper doors, even when the lower finish is wood and the upper finish is painted. No older base door pattern may remain. Then refit the upper and tall doors using the same profile, and use the guide's appropriate drawer-front geometry only on drawers. The finish reference tiles contain color and wood grain, never alternative door designs.
 Apply the selected door profile to EVERY cabinet door and drawer face, including uppers, lowers, island, pantry and drawers. Remove the original face profiles, rails, stiles and surface details as needed. A simple color change retaining the old profile is incorrect.
 
 Do NOT redraw or restructure the cabinet layout to force the door style.
@@ -288,7 +276,7 @@ DO NOT CHANGE:
 - perspective
 
 FINAL SELF-CHECK:
-Before final output, verify all door and drawer faces visibly match the selected profile, then inspect every cabinet below the countertop from left to right.
+Before final output, inspect every hinged lower door individually, especially those immediately below drawers and next to the range or sink. Every lower door must reproduce the upper door panel relief and selected profile, not merely match the lower color. Verify all door and drawer faces match the selection.
 
 If any lower cabinet door, drawer front, panel, frame, filler, toe kick, or exposed side is still the original finish, recolor it to the selected base/lower finish before finalizing.
 

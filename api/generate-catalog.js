@@ -1,5 +1,5 @@
 import {getGenerationQuota,reserveGeneration,finishGeneration} from "./_lib/generationQuota.js";
-import {applyCatalogInstructions,selection,isCustom,imageRef,imageEditSize,previewFrameMatches} from "./_lib/cabinetRendering.js";
+import {applyCatalogInstructions,selection,isCustom,imageRef,imageEditSize,previewFrameMatches,finishMaterialTile} from "./_lib/cabinetRendering.js";
 export const config = {
   api: {
     bodyParser: {
@@ -176,7 +176,10 @@ export default async function handler(req, res) {
     const imageModel = DEFAULT_CATALOG_IMAGE_MODEL;
     const outputSize=await imageEditSize(body.image);
     if(!outputSize)return res.status(400).json({error:"Please upload a valid kitchen photo with an aspect ratio between 1:3 and 3:1."});
-    const activePromptVersion="v13-original-scene-and-catalog";
+    const activePromptVersion="v14-consistent-upper-base-profile";
+    const upperMaterialRef=await finishMaterialTile(mainReference);
+    const lowerMaterialRef=baseReference===mainReference?upperMaterialRef:await finishMaterialTile(baseReference);
+    if(!upperMaterialRef||!lowerMaterialRef)return res.status(400).json({error:"Could not read the selected cabinet finish. Choose a valid finish sample and try again."});
     const details=selectedDetails(body);
     if(sameBase){details.baseName=details.upperName;details.baseHex=details.upperHex;}
     for(const key of ["countertop","backsplash","flooring"]){if(Object.hasOwn(body,key))details[key]=selection(body[key]);}
@@ -211,10 +214,10 @@ export default async function handler(req, res) {
     if (attachmentStatus.catalogDoor) observeImage(doorSource?"Original catalog door photograph":"Approved AI cabinet door master", doorReference, "selected-catalog-door-exact-reference");
     if (drawerReference) attachmentStatus.catalogDrawer = appendImage(form, drawerReference, "selected-catalog-drawer-front-reference");
     if (attachmentStatus.catalogDrawer && drawerReference) observeImage(drawerSource?"Original catalog drawer photograph":"Approved AI drawer-front master", drawerReference, "selected-catalog-drawer-front-reference");
-    attachmentStatus.upperSwatch = appendImage(form, mainReference, "selected-upper-swatch-reference");
-    if (attachmentStatus.upperSwatch) observeImage("Upper swatch", mainReference, "selected-upper-swatch-reference");
-    if (baseReference && baseReference !== mainReference) attachmentStatus.baseSwatch = appendImage(form, baseReference, "selected-base-swatch-reference");
-    if (attachmentStatus.baseSwatch && baseReference && baseReference !== mainReference) observeImage("Base swatch", baseReference, "selected-base-swatch-reference");
+    attachmentStatus.upperSwatch = appendImage(form, upperMaterialRef, "selected-upper-swatch-reference");
+    if (attachmentStatus.upperSwatch) observeImage("Upper finish material tile", upperMaterialRef, "selected-upper-swatch-reference");
+    if (baseReference && baseReference !== mainReference) attachmentStatus.baseSwatch = appendImage(form, lowerMaterialRef, "selected-base-swatch-reference");
+    if (attachmentStatus.baseSwatch && baseReference && baseReference !== mainReference) observeImage("Base finish material tile", lowerMaterialRef, "selected-base-swatch-reference");
     if (countertopReference) attachmentStatus.countertop = appendImage(form, countertopReference, "selected-countertop-reference");
     if (attachmentStatus.countertop && countertopReference) observeImage("Countertop reference", countertopReference, "selected-countertop-reference");
     if (backsplashReference) attachmentStatus.backsplash = appendImage(form, backsplashReference, "selected-backsplash-reference");

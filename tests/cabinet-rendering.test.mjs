@@ -3,7 +3,7 @@
 import {test,mock} from "node:test";
 import assert from "node:assert/strict";
 import sharp from "sharp";
-import {imageEditSize} from "../api/_lib/cabinetRendering.js";
+import {imageEditSize,finishMaterialTile} from "../api/_lib/cabinetRendering.js";
 mock.module("../api/_lib/generationInspectorStore.js",{exports:{saveGenerationRecord:async()=>{},updateGenerationRecord:async()=>{}}});
 let fakeRedis;
 mock.module("../api/_lib/redisClient.js",{exports:{getRedis:()=>fakeRedis}});
@@ -74,7 +74,8 @@ test("catalog with separate drawer, upper, base and countertop has correct exact
 });
 test("selected custom swatch takes precedence over old catalog swatch",async()=>{
   const r=await invoke(catalog,{...cat,color:"custom main color reference",mainCustomColorImage:img});
-  assert.equal(r.code,200,r.data?.error);assert.equal(Buffer.from(await r.calls[0].files[2].arrayBuffer()).toString("base64"),png.toString("base64"));
+  assert.equal(r.code,200,r.data?.error);const cropped=await sharp(Buffer.from(await r.calls[0].files[2].arrayBuffer())).raw().toBuffer();
+  assert.deepEqual([...cropped.subarray(0,3)],[142,165,171]);
 });
 test("failed response does not consume preview",async()=>{
   for(const [handler,payload] of [[standard,body],[catalog,cat]]){const r=await invoke(handler,payload,{empty:true});assert.ok(r.code>=500);assert.equal(r.increments,0);}
@@ -103,4 +104,33 @@ test("wrong output frame rejected before using quota; no extra rendering request
   for(const [handler,payload] of [[standard,body],[catalog,cat]]){
     const r=await invoke(handler,payload,{wrongFrame:true});assert.equal(r.code,502);assert.equal(r.increments,0);assert.equal(r.calls.length,1);assert.match(r.data.error,/original photo frame/);
   }
+});
+
+test("two-tone raised-panel catalog must use identical hinged-door geometry on every lower and upper door",async()=>{
+  const r=await invoke(catalog,{...cat,style:"sen test 2",catalogDoorName:"sen test 2",catalogDoorConstructionType:"raised",catalogDrawerConstructionType:"slab",catalogDrawerReference:swatch,upperSwatchName:"Sage painted",baseSwatchName:"Walnut stained",island:"walnut",catalogBaseSwatchReference:img});
+  assert.equal(r.code,200,r.data?.error);
+  const c=r.calls[0];assert.match(c.prompt,/ONE DOOR PROFILE, TWO FINISH GROUPS/);
+  assert.match(c.prompt,/BASE \/ LOWER DOOR REPLACEMENT FIRST/);
+  assert.match(c.prompt,/center panel of BOTH base and upper cabinet doors must visibly project forward/);
+  assert.match(c.prompt,/never for the hinged base doors directly below drawers/);
+  assert.match(c.prompt,/Sage painted/);assert.match(c.prompt,/Walnut stained/);
+  assert.match(c.prompt,/Stained wood must retain the same physical panel relief/);
+  assert.equal(r.calls.length,1);
+  assert.deepEqual(Buffer.from(await c.files[1].arrayBuffer()),png);
+});
+test("cabinet material tile excludes outer door borders but retains the center finish",async()=>{
+  const panel=await sharp({create:{width:200,height:200,channels:3,background:"#101010"}}).composite([{input:await sharp({create:{width:120,height:120,channels:3,background:"#a78055"}}).png().toBuffer(),left:40,top:40}]).png().toBuffer();
+  const sample="data:image/png;base64,"+panel.toString("base64");
+  const material=await finishMaterialTile(sample);
+  const pixels=await sharp(Buffer.from(material.split(",")[1],"base64")).raw().toBuffer();
+  assert.ok(pixels.length===256*256*3);
+  for(let i=0;i<pixels.length;i+=3)assert.deepEqual([...pixels.subarray(i,i+3)],[167,128,85]);
+  const r=await invoke(catalog,{...cat,island:"wood",catalogBaseSwatchReference:sample});
+  assert.equal(r.code,200,r.data?.error);
+  const tile=await sharp(Buffer.from(await r.calls[0].files[3].arrayBuffer())).raw().toBuffer();
+  assert.deepEqual(tile,pixels);
+});
+test("standard two-tone refacing also explicitly preserves lower door geometry",async()=>{
+  const r=await invoke(standard,{...body,style:"raised panel cabinet doors",color:"sage green",island:"walnut stained"});
+  assert.equal(r.code,200,r.data?.error);assert.match(r.calls[0].prompt,/ONE identical door profile/);assert.match(r.calls[0].prompt,/BASE DOORS FIRST/);assert.match(r.calls[0].prompt,/even when the lower finish is wood and the upper finish is painted/);
 });
