@@ -1,5 +1,5 @@
 import {getGenerationQuota,reserveGeneration,finishGeneration} from "./_lib/generationQuota.js";
-import {profileType,profileInstruction,profileGuide,selection,isCustom,imageRef,heightInstruction} from "./_lib/cabinetRendering.js";
+import {profileType,profileInstruction,profileGuide,selection,isCustom,imageRef,heightInstruction,imageEditSize,previewFrameMatches} from "./_lib/cabinetRendering.js";
 export const config = {
   api: {
     bodyParser: {
@@ -138,7 +138,7 @@ export default async function handler(req, res) {
       references.push({key,ref,index:++n});
     }
     const prompt = `
-Edit this exact kitchen photo.
+Edit image 1 as the original fixed canvas; keep the same entire frame, crop, camera, room and permanent landmarks. No recentering, zooming, new scene, new fixtures or cabinet runs. Reference images supply geometry/material ONLY, never a new room.
 
 This is a cabinet refacing preview with REQUIRED changes to the removable door and drawer-front style, NOT a remodel.
 
@@ -296,9 +296,11 @@ The result must look like the exact same kitchen photo with visibly new selected
 `.trim();
 
     const form = new FormData();
-    form.append("model", "gpt-image-1");
+    const outputSize=await imageEditSize(image);
+    if(!outputSize)return res.status(400).json({error:"Please upload a valid kitchen photo with an aspect ratio between 1:3 and 3:1."});
+    form.append("model", "gpt-image-2");
     form.append("prompt", prompt);
-    form.append("size", "1536x1024");
+    form.append("size", outputSize);
 
     form.append(
       "image[]",
@@ -361,6 +363,7 @@ The result must look like the exact same kitchen photo with visibly new selected
     const imageUrl = result?.data?.[0]?.url;
 
     if (!imageBase64 && !imageUrl) return res.status(502).json({error:"No image returned from OpenAI."});
+    if(imageBase64&&!(await previewFrameMatches(imageBase64,outputSize)))return res.status(502).json({error:"The preview did not preserve the original photo frame. Please try again; no preview was used."});
     const updatedUsed=await finishGeneration(reservation,true);
     reservation=null;
 

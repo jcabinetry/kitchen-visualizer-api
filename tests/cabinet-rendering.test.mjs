@@ -3,6 +3,7 @@
 import {test,mock} from "node:test";
 import assert from "node:assert/strict";
 import sharp from "sharp";
+import {imageEditSize} from "../api/_lib/cabinetRendering.js";
 mock.module("../api/_lib/generationInspectorStore.js",{exports:{saveGenerationRecord:async()=>{},updateGenerationRecord:async()=>{}}});
 let fakeRedis;
 mock.module("../api/_lib/redisClient.js",{exports:{getRedis:()=>fakeRedis}});
@@ -13,7 +14,7 @@ const png2=await sharp({create:{width:32,height:32,channels:3,background:"#aa8b7
 const img="data:image/png;base64,"+png.toString("base64"),swatch="data:image/png;base64,"+png2.toString("base64");
 const body={image:img,companyKey:"fixture",monthlyLimit:200,color:"white",island:"",hardware:"matte black cabinet pulls"};
 const cat={...body,catalogDoorName:"Raised panel",catalogDoorReference:img,catalogSwatchReference:swatch,upperSwatchName:"Gray"};
-async function invoke(handler,payload,{empty=false,used=0,limit=200,status="active"}={}){
+async function invoke(handler,payload,{empty=false,used=0,limit=200,status="active",wrongFrame=false}={}){
   const original=globalThis.fetch;let calls=[],increments=0;
   process.env.UPSTASH_REDIS_REST_URL="https://fixture.invalid";
   process.env.UPSTASH_REDIS_REST_TOKEN="fixture";
@@ -34,8 +35,10 @@ async function invoke(handler,payload,{empty=false,used=0,limit=200,status="acti
   globalThis.fetch=async(url,init)=>{
     const u=String(url);
     if(u==="https://api.openai.com/v1/images/edits"){
-      calls.push({prompt:init.body.get("prompt"),files:init.body.getAll("image[]")});
-      return {ok:true,json:async()=>({data:empty?[]:[{b64_json:png.toString("base64")}]})};
+      calls.push({prompt:init.body.get("prompt"),files:init.body.getAll("image[]"),size:init.body.get("size"),model:init.body.get("model")});
+      const [w,h]=init.body.get("size").split("x").map(Number);
+      const edited=wrongFrame?png:await sharp({create:{width:w,height:h,channels:3,background:"#8ea5ab"}}).png().toBuffer();
+      return {ok:true,json:async()=>({data:empty?[]:[{b64_json:edited.toString("base64")}]})};
     }
     throw Error("Unexpected third-party request "+u);
   };
@@ -78,4 +81,26 @@ test("failed response does not consume preview",async()=>{
 });
 test("registered limits are server-owned; archived accounts cannot generate",async()=>{
   for(const [handler,payload] of [[standard,body],[catalog,cat]]){for(const options of [{used:20,limit:20},{status:"archived"}]){const r=await invoke(handler,{...payload,monthlyLimit:99999},options);assert.equal(r.code,403);assert.equal(r.calls.length,0);}}
+});
+
+test("original catalog source takes priority over AI-derived reference",async()=>{
+  const r=await invoke(catalog,{...cat,catalogDoorSourceReference:swatch,catalogDrawerReference:img,catalogDrawerSourceReference:swatch});
+  assert.equal(r.code,200,r.data?.error);
+  assert.match(r.calls[0].prompt,/2\. Selected original catalog door photograph/);
+  assert.match(r.calls[0].prompt,/3\. Selected original catalog drawer photograph/);
+  assert.deepEqual(Buffer.from(await r.calls[0].files[1].arrayBuffer()),png2);
+  assert.deepEqual(Buffer.from(await r.calls[0].files[2].arrayBuffer()),png2);
+});
+test("new sizes preserve input aspect ratio for standard and custom",async()=>{
+  const portrait=await sharp({create:{width:600,height:800,channels:3,background:"white"}}).png().toBuffer();
+  const image="data:image/png;base64,"+portrait.toString("base64");
+  for(const [handler,payload] of [[standard,body],[catalog,cat]]){
+    const r=await invoke(handler,{...payload,image});assert.equal(r.code,200,r.data?.error);
+    const [w,h]=r.calls[0].size.split("x").map(Number);assert.equal(w%16,0);assert.equal(h%16,0);assert.ok(Math.abs(w/h-0.75)<0.02);assert.equal(r.calls[0].model,"gpt-image-2");
+  }
+});
+test("wrong output frame rejected before using quota; no extra rendering request",async()=>{
+  for(const [handler,payload] of [[standard,body],[catalog,cat]]){
+    const r=await invoke(handler,payload,{wrongFrame:true});assert.equal(r.code,502);assert.equal(r.increments,0);assert.equal(r.calls.length,1);assert.match(r.data.error,/original photo frame/);
+  }
 });

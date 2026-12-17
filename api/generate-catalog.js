@@ -1,5 +1,5 @@
 import {getGenerationQuota,reserveGeneration,finishGeneration} from "./_lib/generationQuota.js";
-import {applyCatalogInstructions,selection,isCustom,imageRef} from "./_lib/cabinetRendering.js";
+import {applyCatalogInstructions,selection,isCustom,imageRef,imageEditSize,previewFrameMatches} from "./_lib/cabinetRendering.js";
 export const config = {
   api: {
     bodyParser: {
@@ -14,17 +14,8 @@ import {
 } from "./_lib/generationInspectorStore.js";
 
 const DEFAULT_CATALOG_IMAGE_MODEL = "gpt-image-2";
-const TEST_CATALOG_IMAGE_MODEL = "gpt-image-1";
 const CATALOG_IMAGE_QUALITY = "high";
-const CATALOG_PROMPT_VERSION = "v10";
 const CLEAN_TEST_COMPANY_KEY = "13333";
-const CLEAN_TEST_PROMPT_VERSION = "v11-clean";
-
-function selectCatalogImageModel(value) {
-  return String(value || "").trim().toLowerCase() === TEST_CATALOG_IMAGE_MODEL
-    ? TEST_CATALOG_IMAGE_MODEL
-    : DEFAULT_CATALOG_IMAGE_MODEL;
-}
 
 function stripDataUrl(dataUrl) {
   if (!dataUrl || typeof dataUrl !== "string") return null;
@@ -140,8 +131,12 @@ export default async function handler(req, res) {
     const mainReference = imageRef(isCustom(body.color)?(body.mainCustomColorImage||body.mainCustomReference):(body.catalogSwatchReference||body.mainCustomReference||body.mainCustomColorImage||body.mainCustomColorData));
     const sameBase=Object.hasOwn(body,"island")&&!selection(body.island);
     const baseReference=sameBase?mainReference:imageRef(isCustom(body.island)?(body.islandCustomColorImage||body.islandCustomReference):(body.catalogBaseSwatchReference||body.islandCustomReference||body.islandCustomColorImage||body.islandCustomColorData))||mainReference;
-    const doorReference = imageRef(body.catalogDoorReference);
-    const drawerReference = imageRef(body.catalogDrawerReference);
+    const doorSource=imageRef(body.catalogDoorSourceReference);
+    const drawerSource=imageRef(body.catalogDrawerSourceReference);
+    // The actual selected manufacturer photograph is authoritative. A generated
+    // geometry master remains a fallback for older catalog entries.
+    const doorReference=doorSource||imageRef(body.catalogDoorReference);
+    const drawerReference=drawerSource||imageRef(body.catalogDrawerReference);
     const requireDrawerReference = body.requireDrawerReference === true;
     const doorConstructionType = normalizeConstructionType(body.catalogDoorConstructionType);
     const drawerConstructionType = normalizeConstructionType(body.catalogDrawerConstructionType);
@@ -178,12 +173,14 @@ export default async function handler(req, res) {
     }
 
     if(isCustom(body.island)&&!imageRef(body.islandCustomColorImage||body.islandCustomReference))return res.status(400).json({error:"Upload the selected custom base finish again."});
-    const imageModel = selectCatalogImageModel(body.imageModel);
-    const activePromptVersion="v12-explicit-fronts";
+    const imageModel = DEFAULT_CATALOG_IMAGE_MODEL;
+    const outputSize=await imageEditSize(body.image);
+    if(!outputSize)return res.status(400).json({error:"Please upload a valid kitchen photo with an aspect ratio between 1:3 and 3:1."});
+    const activePromptVersion="v13-original-scene-and-catalog";
     const details=selectedDetails(body);
     if(sameBase){details.baseName=details.upperName;details.baseHex=details.upperHex;}
     for(const key of ["countertop","backsplash","flooring"]){if(Object.hasOwn(body,key))details[key]=selection(body[key]);}
-    const selectedPrompt=applyCatalogInstructions(body,{drawer:!!drawerReference,upper:!!mainReference,base:!!baseReference&&baseReference!==mainReference,countertop:!!countertopReference,backsplash:!!backsplashReference,flooring:!!flooringReference},details);
+    const selectedPrompt=applyCatalogInstructions(body,{doorSource:!!doorSource,drawerSource:!!drawerSource,drawer:!!drawerReference,upper:!!mainReference,base:!!baseReference&&baseReference!==mainReference,countertop:!!countertopReference,backsplash:!!backsplashReference,flooring:!!flooringReference},details);
  
     const form = new FormData();
     const generationId = createGenerationId();
@@ -206,14 +203,14 @@ export default async function handler(req, res) {
     };
     form.append("model", imageModel);
     form.append("prompt", selectedPrompt);
-    form.append("size", "1536x1024");
+    form.append("size", outputSize);
     form.append("quality", CATALOG_IMAGE_QUALITY);
     attachmentStatus.kitchen = appendImage(form, body.image, "kitchen");
     if (attachmentStatus.kitchen) observeImage("Kitchen photo", body.image, "kitchen");
     attachmentStatus.catalogDoor = appendImage(form, doorReference, "selected-catalog-door-exact-reference");
-    if (attachmentStatus.catalogDoor) observeImage("Approved AI cabinet door master", doorReference, "selected-catalog-door-exact-reference");
+    if (attachmentStatus.catalogDoor) observeImage(doorSource?"Original catalog door photograph":"Approved AI cabinet door master", doorReference, "selected-catalog-door-exact-reference");
     if (drawerReference) attachmentStatus.catalogDrawer = appendImage(form, drawerReference, "selected-catalog-drawer-front-reference");
-    if (attachmentStatus.catalogDrawer && drawerReference) observeImage("Approved AI drawer-front master", drawerReference, "selected-catalog-drawer-front-reference");
+    if (attachmentStatus.catalogDrawer && drawerReference) observeImage(drawerSource?"Original catalog drawer photograph":"Approved AI drawer-front master", drawerReference, "selected-catalog-drawer-front-reference");
     attachmentStatus.upperSwatch = appendImage(form, mainReference, "selected-upper-swatch-reference");
     if (attachmentStatus.upperSwatch) observeImage("Upper swatch", mainReference, "selected-upper-swatch-reference");
     if (baseReference && baseReference !== mainReference) attachmentStatus.baseSwatch = appendImage(form, baseReference, "selected-base-swatch-reference");
@@ -232,7 +229,7 @@ export default async function handler(req, res) {
 
     const inspectorPayload = {
       model: imageModel,
-      size: "1536x1024",
+      size: outputSize,
       quality: CATALOG_IMAGE_QUALITY,
       promptVersion: activePromptVersion,
       prompt: selectedPrompt,
@@ -310,8 +307,12 @@ export default async function handler(req, res) {
 
     const imageBase64 = result?.data?.[0]?.b64_json;
     const imageUrl = result?.data?.[0]?.url;
-    const updatedUsed = imageBase64||imageUrl ? await finishGeneration(reservation,true) : reservation.used;
-    if(imageBase64||imageUrl)reservation=null;
+    if(imageBase64&&!(await previewFrameMatches(imageBase64,outputSize))){
+      await updateGenerationRecord(generationId,{status:"error",error:{status:502,message:"Preview returned the wrong image dimensions."}}).catch(()=>{});
+      return res.status(502).json({error:"The preview did not preserve the original photo frame. Please try again; no preview was used."});
+    }
+    const updatedUsed = imageBase64 ? await finishGeneration(reservation,true) : reservation.used;
+    if(imageBase64)reservation=null;
     const generatedImage = imageBase64 ? `data:image/png;base64,${imageBase64}` : imageUrl || "";
     if (generatedImage) {
       await updateGenerationRecord(generationId, {
@@ -326,7 +327,7 @@ export default async function handler(req, res) {
       });
     }
     if (imageBase64) return res.status(200).json({ image: `data:image/png;base64,${imageBase64}`, used: updatedUsed, limit: safeMonthlyLimit });
-    if (imageUrl) return res.status(200).json({ image: imageUrl, used: updatedUsed, limit: safeMonthlyLimit });
+    // Generated URL-only responses cannot be independently verified; do not consume an allowance.
     await updateGenerationRecord(generationId, {
       status: "error",
       result: {

@@ -18,6 +18,31 @@ export function selection(value){
 }
 export function isCustom(value){return /^custom\s+.*reference$/i.test(String(value||"").trim());}
 export function imageRef(value){return typeof value==="string"&&/^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=\r\n]+$/i.test(value)?value:null;}
+// Preserve the original frame with GPT Image 2's supported flexible resolution.
+// About 1.5MP, both dimensions divisible by 16, aspect ratio no greater than 3:1.
+export async function imageEditSize(dataUrl){
+  if(!imageRef(dataUrl))return null;
+  try{
+    const meta=await sharp(Buffer.from(dataUrl.split(",")[1],"base64")).metadata();
+    const rotated=meta.orientation>=5&&meta.orientation<=8;
+    const w=rotated?meta.height:meta.width,h=rotated?meta.width:meta.height;
+    if(!w||!h||w/h>3||h/w>3)return null;
+    const scale=Math.sqrt(1536*1024/(w*h));
+    let outW=Math.max(16,Math.round(w*scale/16)*16),outH=Math.max(16,Math.round(h*scale/16)*16);
+    if(outW>outH*3)outH=Math.ceil(outW/3/16)*16;
+    if(outH>outW*3)outW=Math.ceil(outH/3/16)*16;
+    return outW+"x"+outH;
+  }catch{return null;}
+}
+// Local validation: the returned image must have the requested frame. No
+// additional network call or customer-image disclosure is involved.
+export async function previewFrameMatches(base64,requestedSize){
+  try{
+    const [w,h]=requestedSize.split("x").map(Number);
+    const meta=await sharp(Buffer.from(base64,"base64")).metadata();
+    return meta.width===w&&meta.height===h;
+  }catch{return false;}
+}
 export function heightInstruction(value){
   return /extend.*ceiling/i.test(String(value||""))?"Extend ONLY the existing upper cabinets upward to the ceiling within their original horizontal footprint; preserve the kitchen layout, appliances, and all lower cabinets. Match the new door geometry and finish.":"Preserve existing cabinet box sizes and heights.";
 }
@@ -38,17 +63,19 @@ export async function profileGuide(type){
   cache.set(type,png);return png;
 }
 export function applyCatalogInstructions(body,refs,details){
-  const attachments=[["Kitchen photo: layout, lighting, camera and room ONLY.",true],["Selected cabinet-door master: exact door geometry.",true],["Selected drawer-front master: exact drawer geometry.",refs.drawer],["Upper finish swatch: color/material only.",refs.upper],["Base finish swatch: color/material only.",refs.base],["Countertop reference: material only.",refs.countertop],["Backsplash reference: material only.",refs.backsplash],["Flooring reference: material only.",refs.flooring]];
+  const attachments=[["Original customer kitchen: the only IMAGE TO EDIT. Preserve its exact composition, layout and all unselected pixels.",true],[refs.doorSource?"Selected original catalog door photograph: exact door geometry.":"Selected cabinet-door master: exact door geometry.",true],[refs.drawerSource?"Selected original catalog drawer photograph: exact drawer geometry.":"Selected drawer-front master: exact drawer geometry.",refs.drawer],["Upper finish swatch: color/material only.",refs.upper],["Base finish swatch: color/material only.",refs.base],["Countertop reference: material only.",refs.countertop],["Backsplash reference: material only.",refs.backsplash],["Flooring reference: material only.",refs.flooring]];
   let order=0,labels=[],indices={};
   const keys=["kitchen","door","drawer","upper","base","countertop","backsplash","flooring"];
   attachments.forEach(([label,present],i)=>{if(present){indices[keys[i]]=++order;labels.push(order+". "+label);}});
   const surface=(key,label)=>{const v=selection(details[key]);return v?"Replace only "+label+" with "+(indices[key]?"the exact material in image "+indices[key]:v)+". Preserve dimensions, openings, edges, geometry and perspective.":"Leave the "+label+" unchanged.";};
-  return `Create one photorealistic cabinet refacing preview.
+  return `EDIT IMAGE 1 ONLY, using a localized cabinet refacing edit. Output the exact same photograph, from the identical fixed camera point, with the original frame dimensions, crop, perspective, original room and original object locations. Do NOT generate a new kitchen inspired by these images. All other input images are references for specific surface materials or removable door/drawer faces, never room or scene templates.
+
+NON-NEGOTIABLE SCENE LOCK: Retain all visible appliances and their exact sizes, locations and orientations (particularly any range, oven, microwave, refrigerator or dishwasher). Preserve sinks, faucet locations, windows, doors, wall corners, island/peninsula outlines, counter shapes, cabinet box/opening positions, floor lines, decorations, original lighting, perspective and visible background. Preserve the entire field of view including the original image borders. No cropping, zooming, recentering, new cabinet runs, new fixtures, or kitchen redesign. When a selected edit does not affect a pixel, leave that part of image 1 alone. The exact original photo is the starting canvas, not a conceptual room reference.
 
 ATTACHMENTS IN ACTUAL ORDER:
 ${labels.join("\n")}
 
-PRIMARY REQUIRED CHANGE: Replace EVERY existing removable cabinet door face with the exact selected catalog design in image 2 (${details.doorName}). The original kitchen is the authority for cabinet boxes, openings, counts, room and perspective, NOT the old door profile. Change the old rail/stile arrangement, panel depth, bevels, grooves and surface geometry wherever necessary to replicate the selected door. Match the visible contour, frame proportions, profile sequence, panel outline and depth direction. Do not merely recolor old doors or use a generic replacement.
+PRIMARY REQUIRED CHANGE: Replace EVERY existing removable cabinet door face with the exact selected catalog design in image 2 (${details.doorName}). The original kitchen is the authority for cabinet boxes, openings, counts, room and perspective, NOT the old door profile. The selected original catalog photograph, if attached, is the authority for door profile geometry; an inferred description may clarify ambiguous depth but must never override clear visible details. Do not copy reference wood color or framing. Change the old rail/stile arrangement, panel depth, bevels, grooves and surface geometry wherever necessary to replicate the selected door. Match the visible contour, frame proportions, profile sequence, panel outline and depth direction. Do not merely recolor old doors or use a generic replacement.
 Door construction: ${details.doorConstructionType||"match reference"}.
 Door profile: ${body.catalogDoorProfileDescription||"match image 2"}.
 Avoid: ${body.catalogDoorProfileMustAvoid||"old door profile and generic substitutes"}.
@@ -66,5 +93,5 @@ ${surface("countertop","countertops")}
 ${surface("backsplash","backsplash")}
 ${surface("flooring","flooring")}
 
-LOCKED SCENE: Do not move or add cabinet boxes, openings, doors, drawers, appliances, countertops, walls, windows, sink, decor or lighting. Keep the camera and perspective. Only the selected door and drawer surface geometry, finishes, hardware, optional upper extension and selected surfaces may change. Final check: ensure the selected door style is visually obvious across the whole kitchen, not merely a color change.`;
+LOCKED SCENE: Do not move or add cabinet boxes, openings, doors, drawers, appliances, countertops, walls, windows, sink, decor or lighting. Keep the identical camera, lens, field of view and framing. No added sink, island, appliances, cabinets, walls or windows. Only the selected door and drawer surface geometry, finishes, hardware, optional upper extension and selected surfaces may change. Final check: if viewed as a before/after overlay, permanent landmarks must align at the same image coordinates and the selected door profile must be visible across the original cabinetry, not merely a color change.`;
 }

@@ -2357,6 +2357,38 @@ It should look like the existing doors, drawers, and cabinet faces were professi
     return activeCard ? activeCard.dataset.aiDrawerReference || "" : "";
   }
 
+  // Use the displayed manufacturer photograph, not just an AI-derived gray master.
+  // Convert remote catalog images only in the browser (never server-side URL fetching).
+  async function catalogSourceData(source) {
+    if (!source || !/^(data:image\/(png|jpe?g|webp);base64,|https:\/\/)/i.test(source)) return "";
+    try {
+      let blob;
+      if (source.startsWith("data:")) {
+        const parts = source.split(",");
+        const raw = atob(parts[1]); const bytes = new Uint8Array(raw.length);
+        for(let i=0;i<raw.length;i++) bytes[i]=raw.charCodeAt(i);
+        blob=new Blob([bytes],{type:parts[0].slice(5,-7)});
+      } else {
+        const response=await fetch(source,{mode:"cors",credentials:"omit",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(8000)});
+        if(!response.ok)return "";
+        blob=await response.blob();
+      }
+      if(!/^image\/(jpe?g|png|webp)$/.test(blob.type)||blob.size>15000000)return "";
+      let bitmap,objectURL;
+      try{
+        if(typeof createImageBitmap==="function"){try{bitmap=await createImageBitmap(blob);}catch{}}
+        if(!bitmap){
+          objectURL=URL.createObjectURL(blob);
+          bitmap=await new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=reject;image.src=objectURL;});
+        }
+        const scale=Math.min(1,1100/Math.max(bitmap.width,bitmap.height));
+        const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+        canvas.getContext("2d").drawImage(bitmap,0,0,canvas.width,canvas.height);
+        return canvas.toDataURL("image/jpeg",0.92);
+      }finally{if(bitmap?.close)bitmap.close();if(objectURL)URL.revokeObjectURL(objectURL);}
+    }catch{return "";}
+  }
+
   function activeDoorSourceImage() {
     const activeCard = document.querySelector(".jcr-door-option.active");
     return activeCard ? activeCard.dataset.doorReference || "" : "";
@@ -2448,13 +2480,21 @@ It should look like the existing doors, drawers, and cabinet faces were professi
     button.style.opacity = "0.75";
     startAIProgress();
 
+    const doorSource=activeDoorSourceImage(),drawerSource=activeDrawerSourceImage();
+    const [catalogDoorSourceImage,catalogDrawerSourceImage]=await Promise.all([catalogSourceData(doorSource),catalogSourceData(drawerSource)]);
+    if((doorSource&&!catalogDoorSourceImage)||(drawerSource&&!catalogDrawerSourceImage)){
+      clearInterval(aiTimer);aiPanel.classList.remove("active");button.disabled=false;button.style.opacity="1";
+      status.innerText="The original catalog photo could not be read. Re-upload the door or drawer image in Catalog Manager and reload before generating.";
+      return;
+    }
+
     try {
       const response = await fetch("/api/generate-catalog", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           image: uploadedImageData,
-          imageModel: new URLSearchParams(window.location.search).get("imageModel") === "gpt-image-1" ? "gpt-image-1" : "gpt-image-2",
+          imageModel: "gpt-image-2",
           prompt: prompt,
           companyKey: KV_COMPANY.companyKey,
           companyName: KV_COMPANY.companyName,
@@ -2469,7 +2509,9 @@ It should look like the existing doors, drawers, and cabinet faces were professi
           selectedFinishColor: upperFinishName || colorInput.value || null,
           selectedBaseFinishColor: baseFinishName || baseFinishValue || null,
           catalogDoorReference: catalogDoorImage || null,
+          catalogDoorSourceReference: catalogDoorSourceImage || null,
           catalogDrawerReference: catalogDrawerImage || null,
+          catalogDrawerSourceReference: catalogDrawerSourceImage || null,
           catalogDoorName: doorStyleName || styleInput.value || null,
           catalogDrawerName: doorStyleName || styleInput.value || null,
           catalogDoorConstructionType: catalogDoorConstructionType,
