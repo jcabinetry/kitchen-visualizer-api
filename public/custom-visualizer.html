@@ -83,8 +83,8 @@
         const body = JSON.parse(init.body);
         const doorImage = activeDoorImage();
         const doorName = activeDoorName();
-        const upperSwatch = selectedSwatch("jcr_color");
-        const baseSwatch = selectedSwatch("jcr_island") || upperSwatch;
+        const upperSwatch = body.color === "custom main color reference" ? body.mainCustomColorImage||body.mainCustomReference : selectedSwatch("jcr_color");
+        const baseSwatch = body.island === "" ? upperSwatch : body.island === "custom base cabinet color reference" ? body.islandCustomColorImage||body.islandCustomReference : selectedSwatch("jcr_island") || upperSwatch;
         const upperName = selectedSwatchLabel("jcr_color");
         const baseSelect = document.getElementById("jcr_island");
         const baseName = baseSelect && baseSelect.value === "" ? upperName : (selectedSwatchLabel("jcr_island") || upperName);
@@ -95,6 +95,8 @@
         body.referenceImages = Array.from(new Set(refs)).slice(0, 8);
         body.catalogDoorReference = doorImage || body.catalogDoorReference || null;
         body.catalogDoorName = doorName || body.catalogDoorName || "";
+        body.catalogSwatchReference = upperSwatch || null;
+        body.catalogBaseSwatchReference = baseSwatch || null;
         body.mainCustomReference = upperSwatch || body.mainCustomReference || null;
         body.islandCustomReference = baseSwatch || body.islandCustomReference || upperSwatch || null;
         body.upperSwatchName = upperName || body.upperSwatchName || "";

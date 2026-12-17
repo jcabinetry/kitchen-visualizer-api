@@ -2412,14 +2412,14 @@ It should not look like a different kitchen.
       status.innerText = "Catalog color swatch image was not found for the selected base finish. Select a catalog base color swatch again after the page finishes loading.";
       return;
     }
-    const mainReference = upperSwatchImage || uploadedMainCustomColorData || null;
+    const mainReference = colorInput.value === "custom main color reference" ? uploadedMainCustomColorData || null : upperSwatchImage || null;
     const baseReference = baseInheritsUpper
       ? mainReference
-      : (baseSwatchImage || uploadedIslandCustomColorData || upperSwatchImage || null);
-    const upperSwatchHex = await resolveSwatchHex(mainReference, extractedMainCustomHex);
+      : (baseFinishValue === "custom base cabinet color reference" ? uploadedIslandCustomColorData || null : baseSwatchImage || mainReference);
+    const upperSwatchHex = await resolveSwatchHex(mainReference, colorInput.value === "custom main color reference" ? extractedMainCustomHex : "");
     const baseSwatchHex = baseInheritsUpper
       ? upperSwatchHex
-      : await resolveSwatchHex(baseReference, extractedIslandCustomHex);
+      : await resolveSwatchHex(baseReference, baseFinishValue === "custom base cabinet color reference" ? extractedIslandCustomHex : "");
     status.innerText = "Creating your preview...";
     button.disabled = true;
     button.style.opacity = "0.75";
@@ -2456,14 +2456,14 @@ It should not look like a different kitchen.
           requireConstructionTypes: !cleanPromptTest,
           requireDrawerReference: true,
           requireProfileDescriptions: !cleanPromptTest,
-          catalogSwatchReference: upperSwatchImage || null,
-          catalogBaseSwatchReference: baseSwatchImage || null,
+          catalogSwatchReference: mainReference || null,
+          catalogBaseSwatchReference: baseReference || null,
           upperSwatchName: upperFinishName || colorInput.value || null,
           baseSwatchName: baseFinishName || baseFinishValue || null,
           mainCustomColorImage: mainReference || "",
           islandCustomColorImage: baseReference || "",
-          mainCustomHex: upperSwatchHex || extractedMainCustomHex,
-          islandCustomHex: baseSwatchHex || extractedIslandCustomHex || upperSwatchHex,
+          mainCustomHex: upperSwatchHex,
+          islandCustomHex: baseSwatchHex || upperSwatchHex,
           upperSwatchHex: upperSwatchHex,
           baseSwatchHex: baseSwatchHex,
           color: colorInput.value,

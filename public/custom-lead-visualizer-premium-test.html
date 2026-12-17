@@ -2439,10 +2439,10 @@ It should look like the existing doors, drawers, and cabinet faces were professi
       status.innerText = "Catalog color swatch image was not found for the selected base finish. Select a catalog base color swatch again after the page finishes loading.";
       return;
     }
-    const mainReference = upperSwatchImage || uploadedMainCustomColorData || null;
+    const mainReference = colorInput.value === "custom main color reference" ? uploadedMainCustomColorData || null : upperSwatchImage || null;
     const baseReference = baseInheritsUpper
       ? mainReference
-      : (baseSwatchImage || uploadedIslandCustomColorData || upperSwatchImage || null);
+      : (baseFinishValue === "custom base cabinet color reference" ? uploadedIslandCustomColorData || null : baseSwatchImage || mainReference);
     status.innerText = "Creating your preview...";
     button.disabled = true;
     button.style.opacity = "0.75";
@@ -2482,8 +2482,8 @@ It should look like the existing doors, drawers, and cabinet faces were professi
           requireConstructionTypes: !cleanPromptTest,
           requireDrawerReference: true,
           requireProfileDescriptions: !cleanPromptTest,
-          catalogSwatchReference: upperSwatchImage || null,
-          catalogBaseSwatchReference: baseSwatchImage || null,
+          catalogSwatchReference: mainReference || null,
+          catalogBaseSwatchReference: baseReference || null,
           upperSwatchName: upperFinishName || colorInput.value || null,
           baseSwatchName: baseFinishName || baseFinishValue || null,
           mainCustomColorImage: mainReference || "",

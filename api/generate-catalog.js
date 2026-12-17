@@ -1,3 +1,5 @@
+import {getGenerationQuota,reserveGeneration,finishGeneration} from "./_lib/generationQuota.js";
+import {applyCatalogInstructions,selection,isCustom,imageRef} from "./_lib/cabinetRendering.js";
 export const config = {
   api: {
     bodyParser: {
@@ -11,8 +13,6 @@ import {
   updateGenerationRecord
 } from "./_lib/generationInspectorStore.js";
 
-const DEFAULT_MONTHLY_LIMIT = 200;
-const ALERT_EMAIL_FORM = "https://formspree.io/f/xaqzgvyk";
 const DEFAULT_CATALOG_IMAGE_MODEL = "gpt-image-2";
 const TEST_CATALOG_IMAGE_MODEL = "gpt-image-1";
 const CATALOG_IMAGE_QUALITY = "high";
@@ -24,24 +24,6 @@ function selectCatalogImageModel(value) {
   return String(value || "").trim().toLowerCase() === TEST_CATALOG_IMAGE_MODEL
     ? TEST_CATALOG_IMAGE_MODEL
     : DEFAULT_CATALOG_IMAGE_MODEL;
-}
-
-function cleanEnvValue(value) {
-  return String(value || "").trim().replace(/^['\"]|['\"]$/g, "");
-}
-
-function firstMatching(values, predicate) {
-  return values.map(cleanEnvValue).find(function(value) {
-    return value && predicate(value);
-  });
-}
-
-function getRedisConfig() {
-  const candidates = [process.env.UPSTASH_REDIS_REST_URL, process.env.KV_REST_API_URL, process.env.UPSTASH_REDIS_REST_TOKEN, process.env.KV_REST_API_TOKEN];
-  const url = firstMatching(candidates, value => value.startsWith("https://"));
-  const token = firstMatching(candidates, value => !value.startsWith("https://") && !value.startsWith("rediss://"));
-  if (!url || !token) throw new Error("Missing valid Upstash Redis REST credentials. Set an https:// REST URL and REST token in Vercel.");
-  return { url, token };
 }
 
 function stripDataUrl(dataUrl) {
@@ -81,7 +63,7 @@ function describeImage(role, dataUrl, fileName, order) {
     fileName,
     mime: getMimeType(dataUrl, "image/jpeg"),
     bytes: dataUrlBytes(dataUrl),
-    dataUrl
+    dataUrl: ""
   };
 }
 
@@ -91,44 +73,6 @@ function imageSizeLabel(image) {
     return `${getMimeType(image, "image/png")} / ${dataUrlBytes(image)} bytes`;
   }
   return "remote image URL";
-}
-
-function getMonthKey() {
-  return new Date().toISOString().slice(0, 7);
-}
-
-function cleanKey(value) {
-  return String(value || "default-company").toLowerCase().replace(/[^a-z0-9-_]/g, "-").replace(/-+/g, "-").slice(0, 80);
-}
-
-async function redisGet(key) {
-  const redis = getRedisConfig();
-  const response = await fetch(`${redis.url}/get/${encodeURIComponent(key)}`, { headers: { Authorization: `Bearer ${redis.token}` } });
-  const data = await response.json();
-  return data.result;
-}
-
-async function redisSet(key, value) {
-  const redis = getRedisConfig();
-  await fetch(`${redis.url}/set/${encodeURIComponent(key)}/${encodeURIComponent(value)}`, { method: "POST", headers: { Authorization: `Bearer ${redis.token}` } });
-}
-
-async function redisIncr(key) {
-  const redis = getRedisConfig();
-  const response = await fetch(`${redis.url}/incr/${encodeURIComponent(key)}`, { method: "POST", headers: { Authorization: `Bearer ${redis.token}` } });
-  const data = await response.json();
-  return Number(data.result || 0);
-}
-
-async function sendLimitEmail({ companyKey, companyName, used, limit, customerName, customerEmail, customerPhone }) {
-  const alertSentKey = `visualizer:${companyKey}:${getMonthKey()}:limitEmailSent`;
-  if ((await redisGet(alertSentKey)) === "yes") return;
-  await fetch(ALERT_EMAIL_FORM, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ subject: "Visualizer monthly limit reached", company: companyName, companyKey, used, limit, customerName: customerName || "-", customerEmail: customerEmail || "-", customerPhone: customerPhone || "-", message: `${companyName} has reached the monthly visualizer limit of ${limit} previews.` })
-  });
-  await redisSet(alertSentKey, "yes");
 }
 
 function parseMaterial(prompt, heading, pattern) {
@@ -166,225 +110,6 @@ function selectedDetails(body) {
   };
 }
 
-function buildLegacyCatalogPrompt(body, hasMainReference, hasBaseReference, hasDoorReference, hasDrawerReference) {
-  const details = selectedDetails(body);
-  const upperColorText = hasMainReference ? `the attached upper/wall cabinet finish swatch (${details.upperName}${details.upperHex ? `, ${details.upperHex}` : ""})` : details.upperName;
-  const baseColorText = hasBaseReference ? `the attached base/lower cabinet finish swatch (${details.baseName}${details.baseHex ? `, ${details.baseHex}` : ""})` : details.baseName;
-  const doorText = hasDoorReference ? "the attached cabinet door reference image" : details.doorName;
-  const drawerText = hasDrawerReference ? "the attached drawer front reference image" : doorText;
-  const surfaceInstructions = [
-    details.countertop
-      ? `Countertops: replace only the visible countertop surfaces with ${details.countertop}. Keep the same countertop shape, edge, thickness, overhang, sink cutout, appliance openings, and layout.`
-      : "Countertops: keep the existing countertops unchanged.",
-    details.backsplash
-      ? `Backsplash: replace only the visible backsplash area with ${details.backsplash}. Keep outlets, windows, trim, cabinets, countertops, and wall layout unchanged.`
-      : "Backsplash: keep the existing backsplash unchanged.",
-    details.flooring
-      ? `Flooring: replace only the visible flooring with ${details.flooring}. Keep the same floor perspective, scale, shadows, cabinets, appliances, furniture, rugs, and room layout.`
-      : "Flooring: keep the existing flooring unchanged."
-  ].join("\n");
-  return `
-Replace all existing cabinet doors and drawer fronts in the kitchen with the exact door style shown in ${doorText}.
-Match the profile, frame width, inside bevels, center panel, proportions, edge detail, and craftsmanship exactly.
-Do not simplify the profile or substitute another cabinet style.
-Preserve every detail of the reference door design.
-
-Keep the cabinet boxes, cabinet layout, cabinet count, drawer count, appliance locations, walls, windows, trim, lighting, hardware placement, island, decorations, camera angle, perspective, and room dimensions exactly as they are.
-Do not redesign, modernize, or move anything.
-
-Fit the new door style naturally to each existing cabinet size, including double doors, narrow doors, tall pantry doors, island doors, end panels, and exposed sides, while maintaining the same proportions as the reference image.
-Replace drawer fronts with ${drawerText}. If a separate drawer front reference is attached, drawer fronts must use that drawer-front geometry instead of stretching the tall door geometry.
-
-Apply ${upperColorText} uniformly to all upper cabinet doors, drawer fronts, visible face frames, side panels, end panels, fillers, toe kicks, and cabinet trim above countertop height.
-Apply ${baseColorText} uniformly to all base/lower cabinet doors, drawer fronts, visible face frames, side panels, end panels, fillers, toe kicks, island panels, peninsula panels, and cabinet trim below countertop height.
-If the upper and base finishes are the same, every cabinet in the kitchen should receive that same finish.
-
-This is a cabinet refacing visualization, not a kitchen remodel.
-The cabinet changes should be only the door style and finish.
-Everything else must remain identical to the original photograph unless listed below.
-
-Optional selected surface changes, applied after the cabinet refacing is correct:
-${surfaceInstructions}
-
-Produce a photorealistic image with accurate lighting, perspective, and textures.
-`.trim();
-}
-
-function buildCatalogPromptV8(body, hasMainReference, hasBaseReference, hasDoorReference, hasDrawerReference, hasDoorSourceReference, hasDrawerSourceReference) {
-  const details = selectedDetails(body);
-  const upperFinish = hasMainReference
-    ? `the attached upper cabinet finish swatch (${details.upperName}${details.upperHex ? `, ${details.upperHex}` : ""})`
-    : details.upperName;
-  const baseFinish = hasBaseReference
-    ? `the attached base cabinet finish swatch (${details.baseName}${details.baseHex ? `, ${details.baseHex}` : ""})`
-    : details.baseName;
-  const approvedDoorMaster = hasDoorReference
-    ? `the approved AI cabinet door master (${details.doorName})`
-    : details.doorName;
-  const approvedDrawerMaster = hasDrawerReference
-    ? `the approved AI drawer-front master (${details.drawerName})`
-    : approvedDoorMaster;
-  const originalDoorReference = hasDoorSourceReference
-    ? `the original uploaded catalog door image (${details.doorName})`
-    : approvedDoorMaster;
-  const originalDrawerReference = hasDrawerSourceReference
-    ? `the original uploaded catalog drawer-front image (${details.drawerName})`
-    : approvedDrawerMaster;
-  const doorSpecification = hasDoorSourceReference
-    ? `${approvedDoorMaster} as the exact controlling template, with ${originalDoorReference} only as supporting confirmation`
-    : approvedDoorMaster;
-  const drawerSpecification = hasDrawerSourceReference
-    ? `${approvedDrawerMaster} as the exact controlling template, with ${originalDrawerReference} only as supporting confirmation`
-    : approvedDrawerMaster;
-  let attachmentNumber = 2;
-  const geometryAttachments = [];
-  if (hasDrawerReference) geometryAttachments.push(`${attachmentNumber++}. APPROVED AI DRAWER-FRONT MASTER (${details.drawerName}); this is the exact controlling template for every drawer front.`);
-  if (hasDoorReference) geometryAttachments.push(`${attachmentNumber++}. APPROVED AI CABINET DOOR MASTER (${details.doorName}); this is the exact controlling template for every cabinet door.`);
-  if (hasDrawerSourceReference) geometryAttachments.push(`${attachmentNumber++}. ORIGINAL UPLOADED DRAWER-FRONT image (${details.drawerName}); use only to confirm the approved drawer master, never to replace it.`);
-  if (hasDoorSourceReference) geometryAttachments.push(`${attachmentNumber++}. ORIGINAL UPLOADED CABINET DOOR image (${details.doorName}); use only to confirm the approved door master, never to replace it.`);
-  const geometryAttachmentGuide = `${geometryAttachments.join("\n")}\nAny images after image ${attachmentNumber - 1} are finish or surface references.`;
-  const drawerInstruction = hasDrawerReference
-    ? `Replace every drawer front using ${drawerSpecification}. Use these drawer references only on drawer fronts. Copy the approved master exactly: its horizontal proportions, visible face pattern, outer contour, rail and stile widths, panel outline, molding or bevel sequence, edge profile, and transitions. Do not replace it with a generic ${details.drawerConstructionType || "catalog"} drawer front.`
-    : `Replace every drawer front with a horizontally proportioned version of ${doorSpecification}. Preserve the reference construction while fitting it naturally to the shorter drawer-front height.`;
-  const doorConstructionInstruction = constructionInstruction("door", details.doorConstructionType, doorSpecification);
-  const drawerConstructionInstruction = constructionInstruction("drawer", details.drawerConstructionType, drawerSpecification);
-  const selectedSurfaceChanges = [
-    details.countertop ? `Replace the countertops with ${details.countertop}.` : "Keep the existing countertops unchanged.",
-    details.backsplash ? `Replace the backsplash with ${details.backsplash}.` : "Keep the existing backsplash unchanged.",
-    details.flooring ? `Replace the flooring with ${details.flooring}.` : "Keep the existing flooring unchanged."
-  ].join("\n");
-
-  return `
-The selected catalog cabinet DOOR profile is the primary success criterion.
-A result with the wrong cabinet-door geometry is a failed result, even if the drawer fronts, color, room realism, countertops, backsplash, or flooring look good.
-Prioritize exact cabinet-door accuracy above every other change. After the doors are correct, match the drawer-front reference exactly within drawer areas only.
-
-The attached images have distinct jobs and must not be blended together:
-1. The first image is the original kitchen and is the layout, perspective, lighting, and composition source.
-${geometryAttachmentGuide} Finish and surface references control color or material only and must not change door or drawer geometry.
-
-Use the uploaded kitchen photo as the base image and create a photorealistic cabinet refacing preview, not a redesign.
-
-Replace every existing cabinet door using ${doorSpecification}. The APPROVED AI DOOR MASTER is authoritative for the style-specific geometry: exact visible face pattern, panel outline, outer contour, rail and stile widths, proportions, molding and bevel sequence, number and placement of profile steps, edge details, and transitions. Copy it; do not reinterpret, simplify, normalize, or redesign it. Do not substitute a generic ${details.doorConstructionType || "catalog"} door. Fit that same approved master naturally to every cabinet-door size, including upper doors, base doors, double doors, narrow doors, tall pantry doors, and island doors.
-
-${doorConstructionInstruction}
-
-${drawerInstruction}
-
-${drawerConstructionInstruction}
-
-The approved AI door and drawer masters are separate exact templates, not inspiration. The APPROVED AI DOOR MASTER controls cabinet-door geometry only. The APPROVED AI DRAWER-FRONT MASTER controls drawer-front geometry only. The original uploads are secondary confirmation images. The administrator-supplied construction types confirm whether the centers are inset/recessed, raised, or slab. Never blend door and drawer geometry, retain the kitchen's original door style, substitute a generic style, mix styles, or invent details absent from the appropriate approved master.
-
-Apply ${upperFinish} exactly and uniformly to every visible upper cabinet door, drawer front, face frame, exposed side, end panel, filler, and cabinet trim above countertop height.
-Apply ${baseFinish} exactly and uniformly to every visible base cabinet door, drawer front, face frame, exposed side, end panel, filler, toe kick, island surface, peninsula surface, and cabinet trim below countertop height. Do not leave any corresponding cabinet surface in its original color. If the upper and base finishes are the same, apply that one finish uniformly to every cabinet surface in the kitchen.
-
-Keep the cabinet boxes, cabinet layout, cabinet count, drawer count, appliance locations, hardware placement, island, walls, windows, trim, lighting, decorations, camera angle, perspective, and room dimensions exactly as they are. Do not redesign, modernize, resize, move, add, or remove anything.
-
-Selected surface changes:
-${selectedSurfaceChanges}
-Preserve the original shape, position, openings, scale, perspective, and surrounding objects for each changed surface. Apart from the explicitly selected changes above, everything else must remain identical to the original photograph.
-
-The finished image must look like the same kitchen photographed after professional cabinet refacing. The cabinet doors must match the supplied door reference exactly, the cabinet finishes must match the supplied swatches exactly, and the lighting, perspective, and textures must remain photorealistic.
-`.trim();
-}
-
-function buildCatalogPromptV9(body, hasMainReference, hasBaseReference, hasCountertopReference, hasBacksplashReference, hasFlooringReference) {
-  const details = selectedDetails(body);
-  const doorDescription = String(body.catalogDoorProfileDescription || "").trim();
-  const drawerDescription = String(body.catalogDrawerProfileDescription || "").trim();
-  const doorMustAvoid = String(body.catalogDoorProfileMustAvoid || "").trim();
-  const drawerMustAvoid = String(body.catalogDrawerProfileMustAvoid || "").trim();
-  let order = 4;
-  const attachments = [
-    "1. ORIGINAL KITCHEN PHOTO: layout, objects, lighting, perspective, and composition source.",
-    `2. APPROVED AI CABINET DOOR MASTER (${details.doorName}): exact geometry for cabinet doors only.`,
-    `3. APPROVED AI DRAWER-FRONT MASTER (${details.drawerName}): exact geometry for drawer fronts only.`
-  ];
-  if (hasMainReference) attachments.push(`${order++}. UPPER CABINET FINISH SWATCH: color/material only.`);
-  if (hasBaseReference) attachments.push(`${order++}. BASE CABINET FINISH SWATCH: color/material only.`);
-  if (hasCountertopReference) attachments.push(`${order++}. COUNTERTOP REFERENCE: countertop material only.`);
-  if (hasBacksplashReference) attachments.push(`${order++}. BACKSPLASH REFERENCE: backsplash material only.`);
-  if (hasFlooringReference) attachments.push(`${order++}. FLOORING REFERENCE: flooring material only.`);
-  const surfaces = [
-    details.countertop ? `Countertop: change to ${details.countertop}; preserve exact shape, edge, openings, and position.` : "Countertop: keep unchanged.",
-    details.backsplash ? `Backsplash: change to ${details.backsplash}; preserve exact area, outlets, windows, and trim.` : "Backsplash: keep unchanged.",
-    details.flooring ? `Flooring: change to ${details.flooring}; preserve perspective, scale, shadows, and room layout.` : "Flooring: keep unchanged."
-  ].join("\n");
-  return `Create one photorealistic cabinet-refacing edit of image 1. This is one generation request, not a staged redesign.
-
-ATTACHMENT ORDER AND AUTHORITY
-${attachments.join("\n")}
-No original catalog source images are attached. Never blend the door master, drawer master, finish swatches, or surface references.
-
-CABINET DOORS — PRIMARY SUCCESS CRITERION
-Match image 2 closely enough that an average customer immediately recognizes the selected catalog door style at normal viewing size. Preserve its visible face pattern, outer contour, panel outline, rail/stile proportions, profile steps, bevels, reveals, molding, edge treatment, and depth. Tiny photorealistic differences in texture, lighting, or microscopic edge detail are acceptable. A wrong depth direction, generic profile, changed bevel/step sequence, or visibly different proportions are not acceptable. Classification: ${details.doorConstructionType}. The classification controls depth direction only; it is not permission to substitute a generic ${details.doorConstructionType} door.
-Saved door geometry specification: ${doorDescription}
-Door must avoid: ${doorMustAvoid}
-
-DRAWER FRONTS — SEPARATE SPECIFICATION
-Match image 3 closely enough that an average customer recognizes the selected drawer-front style at normal viewing size. Keep its own horizontal proportions, relief direction, and profile sequence; do not stretch the door master or copy door geometry into drawer areas. Tiny texture and lighting differences are acceptable, but a generic or visibly different drawer profile is not. Classification: ${details.drawerConstructionType}.
-Saved drawer-front geometry specification: ${drawerDescription}
-Drawer front must avoid: ${drawerMustAvoid}
-
-FINISHES
-Apply ${details.upperName}${details.upperHex ? ` (${details.upperHex})` : ""} to every visible upper cabinet face, frame, side, filler, and trim. Apply ${details.baseName}${details.baseHex ? ` (${details.baseHex})` : ""} to every visible base, island, and peninsula cabinet face, frame, side, filler, trim, and toe kick. Finish references control color/material only and cannot alter geometry.
-
-SELECTED SURFACES
-${surfaces}
-
-LOCKED SCENE
-Keep cabinet boxes, layout, counts, openings, hardware placement, appliances, walls, windows, trim, decorations, camera angle, perspective, and room dimensions unchanged. Fit the exact masters naturally to upper, base, narrow, double, tall, and island faces without simplifying either profile. A visually generic door or drawer front is a failed result even when the rest of the room looks good.`;
-}
-
-function buildCatalogPrompt(body, hasMainReference, hasBaseReference, hasCountertopReference, hasBacksplashReference, hasFlooringReference) {
-  return buildCatalogPromptV9(body, hasMainReference, hasBaseReference, hasCountertopReference, hasBacksplashReference, hasFlooringReference);
-}
-
-function buildCatalogPromptV11Clean(body, hasMainReference, hasBaseReference, hasCountertopReference, hasBacksplashReference, hasFlooringReference) {
-  const details = selectedDetails(body);
-  let order = 4;
-  const attachments = [
-    "1. ORIGINAL KITCHEN PHOTO.",
-    `2. APPROVED AI-READABLE CABINET DOOR (${details.doorName}).`,
-    `3. APPROVED AI-READABLE DRAWER FRONT (${details.drawerName}).`
-  ];
-  if (hasMainReference) attachments.push(`${order++}. UPPER CABINET FINISH SWATCH.`);
-  if (hasBaseReference) attachments.push(`${order++}. BASE CABINET FINISH SWATCH.`);
-  if (hasCountertopReference) attachments.push(`${order++}. SELECTED COUNTERTOP REFERENCE.`);
-  if (hasBacksplashReference) attachments.push(`${order++}. SELECTED BACKSPLASH REFERENCE.`);
-  if (hasFlooringReference) attachments.push(`${order++}. SELECTED FLOORING REFERENCE.`);
-
-  const selectedSurfaces = [];
-  if (details.countertop) {
-    selectedSurfaces.push(`Change only the visible countertops to ${hasCountertopReference ? "the selected countertop reference image" : details.countertop}. Preserve their existing shape, edge, thickness, overhang, sink cutout, appliance openings, and position.`);
-  }
-  if (details.backsplash) {
-    selectedSurfaces.push(`Change only the visible backsplash to ${hasBacksplashReference ? "the selected backsplash reference image" : details.backsplash}. Preserve its existing area, outlets, windows, trim, cabinets, countertops, and position.`);
-  }
-  if (details.flooring) {
-    selectedSurfaces.push(`Change only the visible flooring to ${hasFlooringReference ? "the selected flooring reference image" : details.flooring}. Preserve its perspective, scale, shadows, cabinets, appliances, furniture, rugs, and room layout.`);
-  }
-
-  const surfaceSection = selectedSurfaces.length
-    ? `After the cabinet doors and drawer fronts are correct, make only these additional selected surface changes:\n${selectedSurfaces.join("\n")}\nThese surface selections must not influence cabinet-door or drawer-front geometry.`
-    : "No additional surface changes were selected. Keep every countertop, backsplash, floor, and other non-cabinet surface unchanged.";
-
-  return `Attachment order:
-${attachments.join("\n")}
-
-Replace all existing cabinet doors in image 1 with the exact cabinet-door design shown in image 2. Replace every drawer front with the exact drawer-front design shown in image 3. Copy their visible profiles, panel shapes, frame widths, inside bevels, center panels, proportions, edge details, depth, and craftsmanship exactly. Do not simplify either design or substitute another cabinet style.
-
-Apply the attached cabinet finish swatch or swatches uniformly to all cabinet doors, drawer fronts, visible face frames, cabinet sides, end panels, fillers, trim, and toe kicks. If only one cabinet finish is attached, use it on every cabinet surface.
-
-Keep the cabinet boxes, cabinet layout, cabinet count, door count, drawer count, appliance locations, countertops, backsplash, flooring, walls, windows, trim, lighting, hardware placement, island, decorations, camera angle, perspective, and room dimensions exactly as they are. Do not redesign, modernize, resize, move, add, or remove anything.
-
-This is a cabinet refacing visualization, not a kitchen remodel. The only cabinet changes should be the exact door style from image 2, the exact drawer-front style from image 3, and the selected cabinet finish.
-
-${surfaceSection}
-
-Produce one photorealistic image with accurate lighting, perspective, and textures.`;
-}
-
 function appendImage(form, dataUrl, fallbackName) {
   const base64 = stripDataUrl(dataUrl);
   if (!base64) return false;
@@ -400,36 +125,23 @@ export default async function handler(req, res) {
   if (req.method === "OPTIONS") return res.status(200).end();
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
+  let reservation=null;
   try {
     const body = req.body || {};
-    getRedisConfig();
     if (!process.env.OPENAI_API_KEY) return res.status(500).json({ error: "Missing OPENAI_API_KEY." });
     if (!body.image) return res.status(400).json({ error: "Missing kitchen image." });
-    if (!stripDataUrl(body.image)) return res.status(400).json({ error: "Invalid kitchen image." });
+    if (!imageRef(body.image)) return res.status(400).json({ error: "Invalid kitchen image." });
 
-    const safeCompanyKey = cleanKey(body.companyKey);
-    const safeCompanyName = body.companyName || safeCompanyKey;
-    const cleanPromptTest = safeCompanyKey === CLEAN_TEST_COMPANY_KEY;
-    const safeMonthlyLimit = Math.max(1, parseInt(body.monthlyLimit ?? DEFAULT_MONTHLY_LIMIT, 10) || DEFAULT_MONTHLY_LIMIT);
-    const customerRecord = (await redisGet(`visualizer:customer:${safeCompanyKey}`)) || (await redisGet(`customer:${safeCompanyKey}`));
-    if (customerRecord) {
-      try {
-        const customer = JSON.parse(customerRecord);
-        if (customer.status === "archived") return res.status(403).json({ error: "This account has been deactivated. Please contact your administrator." });
-      } catch (_error) {}
-    }
+    const quota=await getGenerationQuota(body);
+    if(!quota.ok)return res.status(403).json({error:quota.error});
+    const safeCompanyKey=quota.key,safeMonthlyLimit=quota.limit;
+    const cleanPromptTest=safeCompanyKey===CLEAN_TEST_COMPANY_KEY;
 
-    const usageKey = `visualizer:${safeCompanyKey}:${getMonthKey()}:used`;
-    const usedNow = Number((await redisGet(usageKey)) || 0);
-    if (usedNow >= safeMonthlyLimit) {
-      sendLimitEmail({ companyKey: safeCompanyKey, companyName: safeCompanyName, used: usedNow, limit: safeMonthlyLimit, customerName: body.customerName, customerEmail: body.customerEmail, customerPhone: body.customerPhone }).catch(function() {});
-      return res.status(403).json({ error: "This account has reached its monthly preview limit. Please contact support to continue using the visualizer.", used: usedNow, limit: safeMonthlyLimit });
-    }
-
-    const mainReference = body.mainCustomReference || body.mainCustomColorImage || body.mainCustomColorData || body.catalogSwatchReference || null;
-    const baseReference = body.islandCustomReference || body.islandCustomColorImage || body.islandCustomColorData || body.catalogBaseSwatchReference || mainReference;
-    const doorReference = body.catalogDoorReference || null;
-    const drawerReference = body.catalogDrawerReference || null;
+    const mainReference = imageRef(isCustom(body.color)?(body.mainCustomColorImage||body.mainCustomReference):(body.catalogSwatchReference||body.mainCustomReference||body.mainCustomColorImage||body.mainCustomColorData));
+    const sameBase=Object.hasOwn(body,"island")&&!selection(body.island);
+    const baseReference=sameBase?mainReference:imageRef(isCustom(body.island)?(body.islandCustomColorImage||body.islandCustomReference):(body.catalogBaseSwatchReference||body.islandCustomReference||body.islandCustomColorImage||body.islandCustomColorData))||mainReference;
+    const doorReference = imageRef(body.catalogDoorReference);
+    const drawerReference = imageRef(body.catalogDrawerReference);
     const requireDrawerReference = body.requireDrawerReference === true;
     const doorConstructionType = normalizeConstructionType(body.catalogDoorConstructionType);
     const drawerConstructionType = normalizeConstructionType(body.catalogDrawerConstructionType);
@@ -439,9 +151,12 @@ export default async function handler(req, res) {
     const doorProfileMustAvoid = String(body.catalogDoorProfileMustAvoid || "").trim();
     const drawerProfileMustAvoid = String(body.catalogDrawerProfileMustAvoid || "").trim();
     const requireProfileDescriptions = body.requireProfileDescriptions === true;
-    const countertopReference = body.countertopCustomReference || null;
-    const backsplashReference = body.backsplashCustomReference || null;
-    const flooringReference = body.flooringCustomReference || null;
+    const countertopReference = (!Object.hasOwn(body,"countertop")||isCustom(body.countertop))?imageRef(body.countertopCustomReference||body.countertopCustomImage):null;
+    if(isCustom(body.countertop)&&!countertopReference)return res.status(400).json({error:"Upload the selected countertop reference again."});
+    const backsplashReference = (!Object.hasOwn(body,"backsplash")||isCustom(body.backsplash))?imageRef(body.backsplashCustomReference||body.backsplashCustomImage):null;
+    if(isCustom(body.backsplash)&&!backsplashReference)return res.status(400).json({error:"Upload the selected backsplash reference again."});
+    const flooringReference = (!Object.hasOwn(body,"flooring")||isCustom(body.flooring))?imageRef(body.flooringCustomReference||body.flooringCustomImage):null;
+    if(isCustom(body.flooring)&&!flooringReference)return res.status(400).json({error:"Upload the selected flooring reference again."});
 
     if (!doorReference) {
       return res.status(400).json({ error: "Catalog door image was not sent. Select a catalog door again and generate after the page finishes loading." });
@@ -462,11 +177,14 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: "Catalog color swatch image was not sent. Select a catalog color swatch again and generate after the page finishes loading." });
     }
 
+    if(isCustom(body.island)&&!imageRef(body.islandCustomColorImage||body.islandCustomReference))return res.status(400).json({error:"Upload the selected custom base finish again."});
     const imageModel = selectCatalogImageModel(body.imageModel);
-    const promptBuilder = cleanPromptTest ? buildCatalogPromptV11Clean : buildCatalogPrompt;
-    const activePromptVersion = cleanPromptTest ? CLEAN_TEST_PROMPT_VERSION : CATALOG_PROMPT_VERSION;
-    const selectedPrompt = promptBuilder(body, !!mainReference, !!(baseReference && baseReference !== mainReference), !!countertopReference, !!backsplashReference, !!flooringReference);
-
+    const activePromptVersion="v12-explicit-fronts";
+    const details=selectedDetails(body);
+    if(sameBase){details.baseName=details.upperName;details.baseHex=details.upperHex;}
+    for(const key of ["countertop","backsplash","flooring"]){if(Object.hasOwn(body,key))details[key]=selection(body[key]);}
+    const selectedPrompt=applyCatalogInstructions(body,{drawer:!!drawerReference,upper:!!mainReference,base:!!baseReference&&baseReference!==mainReference,countertop:!!countertopReference,backsplash:!!backsplashReference,flooring:!!flooringReference},details);
+ 
     const form = new FormData();
     const generationId = createGenerationId();
     const generationStartedAt = Date.now();
@@ -533,6 +251,8 @@ export default async function handler(req, res) {
         };
       })
     };
+    reservation=await reserveGeneration(quota);
+    if(!reservation.ok)return res.status(403).json({error:"Preview limit reached or remaining previews are in progress.",used:reservation.used,limit:quota.limit});
     await saveGenerationRecord({
       generationId,
       timestamp: new Date(generationStartedAt).toISOString(),
@@ -542,7 +262,6 @@ export default async function handler(req, res) {
       quality: CATALOG_IMAGE_QUALITY,
       attachmentStatus,
       summary: {
-        companyKey: safeCompanyKey,
         manufacturer: body.manufacturer || body.selectedCatalog || "",
         cabinetLine: body.cabinetLine || "",
         doorStyle: body.catalogDoorName || body.selectedDoorStyle || body.style || "",
@@ -589,18 +308,17 @@ export default async function handler(req, res) {
       return res.status(openaiResponse.status).json({ error: result?.error?.message || result?.message || "OpenAI image edit failed." });
     }
 
-    const updatedUsed = await redisIncr(usageKey);
-    if (updatedUsed >= safeMonthlyLimit) await sendLimitEmail({ companyKey: safeCompanyKey, companyName: safeCompanyName, used: updatedUsed, limit: safeMonthlyLimit, customerName: body.customerName, customerEmail: body.customerEmail, customerPhone: body.customerPhone });
-
     const imageBase64 = result?.data?.[0]?.b64_json;
     const imageUrl = result?.data?.[0]?.url;
+    const updatedUsed = imageBase64||imageUrl ? await finishGeneration(reservation,true) : reservation.used;
+    if(imageBase64||imageUrl)reservation=null;
     const generatedImage = imageBase64 ? `data:image/png;base64,${imageBase64}` : imageUrl || "";
     if (generatedImage) {
       await updateGenerationRecord(generationId, {
         status: "complete",
         result: {
           generationTimeMs: Date.now() - generationStartedAt,
-          image: generatedImage,
+          image: "",
           imageSize: imageSizeLabel(generatedImage)
         }
       }).catch(function(error) {
@@ -625,6 +343,8 @@ export default async function handler(req, res) {
     });
     return res.status(500).json({ error: "No image returned from OpenAI." });
   } catch (error) {
-    return res.status(500).json({ error: error?.message || "Server error." });
+    return res.status(500).json({error:"Could not generate preview. Please try again."});
+  } finally {
+    if(reservation?.ok)await finishGeneration(reservation,false).catch(()=>{});
   }
 }

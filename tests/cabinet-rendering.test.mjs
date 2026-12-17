@@ -1,0 +1,81 @@
+// Run: node --experimental-test-module-mocks --test tests/cabinet-rendering.test.mjs.
+// No real customer records, Redis, or paid AI calls.
+import {test,mock} from "node:test";
+import assert from "node:assert/strict";
+import sharp from "sharp";
+mock.module("../api/_lib/generationInspectorStore.js",{exports:{saveGenerationRecord:async()=>{},updateGenerationRecord:async()=>{}}});
+let fakeRedis;
+mock.module("../api/_lib/redisClient.js",{exports:{getRedis:()=>fakeRedis}});
+const {default:standard}=await import("../api/generate.js");
+const {default:catalog}=await import("../api/generate-catalog.js");
+const png=await sharp({create:{width:32,height:32,channels:3,background:"#8ea5ab"}}).png().toBuffer();
+const png2=await sharp({create:{width:32,height:32,channels:3,background:"#aa8b72"}}).png().toBuffer();
+const img="data:image/png;base64,"+png.toString("base64"),swatch="data:image/png;base64,"+png2.toString("base64");
+const body={image:img,companyKey:"fixture",monthlyLimit:200,color:"white",island:"",hardware:"matte black cabinet pulls"};
+const cat={...body,catalogDoorName:"Raised panel",catalogDoorReference:img,catalogSwatchReference:swatch,upperSwatchName:"Gray"};
+async function invoke(handler,payload,{empty=false,used=0,limit=200,status="active"}={}){
+  const original=globalThis.fetch;let calls=[],increments=0;
+  process.env.UPSTASH_REDIS_REST_URL="https://fixture.invalid";
+  process.env.UPSTASH_REDIS_REST_TOKEN="fixture";
+  process.env.OPENAI_API_KEY="fixture";
+  let pending=new Set();
+  fakeRedis={
+    get:async key=>key.startsWith("customer:")?{monthlyLimit:limit,status}:null,
+    set:async()=>true,
+    eval:async(script,keys,args)=>{
+      if(script.includes("ZREMRANGEBYSCORE")){
+        if(used+increments+pending.size>=args[1])return [0,used+increments];
+        pending.add(args[3]);return [1,used+increments];
+      }
+      if(pending.delete(args[0])&&args[1]==="1")increments++;
+      return used+increments;
+    }
+  };
+  globalThis.fetch=async(url,init)=>{
+    const u=String(url);
+    if(u==="https://api.openai.com/v1/images/edits"){
+      calls.push({prompt:init.body.get("prompt"),files:init.body.getAll("image[]")});
+      return {ok:true,json:async()=>({data:empty?[]:[{b64_json:png.toString("base64")}]})};
+    }
+    throw Error("Unexpected third-party request "+u);
+  };
+  const res={code:0,data:null,setHeader(){},status(n){this.code=n;return this;},json(v){this.data=v;return this;},end(){}};
+  try{await handler({method:"POST",body:payload},res);return {...res,calls,increments};}finally{globalThis.fetch=original;}
+}
+test("three different selected profiles send distinct mandatory geometry images",async()=>{
+  const images=[];
+  for(const [style,kind] of [["shaker cabinet doors","shaker"],["raised panel cabinet doors","raised"],["flat panel cabinet doors","slab"]]){
+    const r=await invoke(standard,{...body,style});
+    assert.equal(r.code,200,r.data?.error);assert.equal(r.increments,1);
+    const c=r.calls[0];assert.equal(c.files[1].name,kind+"-door-profile.png");
+    assert.match(c.prompt,/PRIMARY REQUIRED CHANGE/);assert.doesNotMatch(c.prompt,/light visual\/profile reference|move rails\n- move stiles/);
+    images.push(Buffer.from(await c.files[1].arrayBuffer()).toString("base64"));
+  }
+  assert.equal(new Set(images).size,3);
+});
+test("standard sends selected surface refs not stale uploads; upper height changes",async()=>{
+  const r=await invoke(standard,{...body,style:"slab",upperHeight:"extend upper cabinets to ceiling",countertop:"custom countertop reference",countertopCustomImage:swatch,backsplash:"",backsplashCustomImage:swatch});
+  assert.equal(r.code,200,r.data?.error);
+  assert.deepEqual(r.calls[0].files.map(f=>f.name),["kitchen.png","slab-door-profile.png","countertop-reference.png"]);
+  assert.match(r.calls[0].prompt,/Extend ONLY/);assert.match(r.calls[0].prompt,/Image 3 is the selected countertop/);
+});
+test("legacy catalog with no drawer attachment does not interpret upper swatch as drawer",async()=>{
+  const r=await invoke(catalog,cat);assert.equal(r.code,200,r.data?.error);
+  assert.deepEqual(r.calls[0].files.map(f=>f.name),["kitchen.png","selected-catalog-door-exact-reference.png","selected-upper-swatch-reference.png"]);
+  assert.match(r.calls[0].prompt,/3\. Upper finish swatch/);assert.match(r.calls[0].prompt,/No separate drawer-front master/);
+});
+test("catalog with separate drawer, upper, base and countertop has correct exact roles",async()=>{
+  const r=await invoke(catalog,{...cat,island:"navy",catalogDrawerReference:swatch,catalogBaseSwatchReference:img,countertop:"custom countertop reference",countertopCustomReference:img,backsplash:"",backsplashCustomReference:swatch});
+  assert.equal(r.code,200,r.data?.error);assert.match(r.calls[0].prompt,/3\. Selected drawer-front master/);assert.match(r.calls[0].prompt,/4\. Upper finish swatch/);assert.match(r.calls[0].prompt,/5\. Base finish swatch/);assert.match(r.calls[0].prompt,/6\. Countertop reference/);
+  assert.equal(r.calls[0].files.length,6);assert.match(r.calls[0].prompt,/matte black cabinet pulls/);
+});
+test("selected custom swatch takes precedence over old catalog swatch",async()=>{
+  const r=await invoke(catalog,{...cat,color:"custom main color reference",mainCustomColorImage:img});
+  assert.equal(r.code,200,r.data?.error);assert.equal(Buffer.from(await r.calls[0].files[2].arrayBuffer()).toString("base64"),png.toString("base64"));
+});
+test("failed response does not consume preview",async()=>{
+  for(const [handler,payload] of [[standard,body],[catalog,cat]]){const r=await invoke(handler,payload,{empty:true});assert.ok(r.code>=500);assert.equal(r.increments,0);}
+});
+test("registered limits are server-owned; archived accounts cannot generate",async()=>{
+  for(const [handler,payload] of [[standard,body],[catalog,cat]]){for(const options of [{used:20,limit:20},{status:"archived"}]){const r=await invoke(handler,{...payload,monthlyLimit:99999},options);assert.equal(r.code,403);assert.equal(r.calls.length,0);}}
+});

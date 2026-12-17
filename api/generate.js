@@ -1,3 +1,5 @@
+import {getGenerationQuota,reserveGeneration,finishGeneration} from "./_lib/generationQuota.js";
+import {profileType,profileInstruction,profileGuide,selection,isCustom,imageRef,heightInstruction} from "./_lib/cabinetRendering.js";
 export const config = {
   api: {
     bodyParser: {
@@ -5,44 +7,6 @@ export const config = {
     }
   }
 };
-
-const DEFAULT_MONTHLY_LIMIT = 200;
-const ALERT_EMAIL_FORM = "https://formspree.io/f/xaqzgvyk";
-
-function cleanEnvValue(value) {
-  return String(value || "")
-    .trim()
-    .replace(/^['\"]|['\"]$/g, "");
-}
-
-function firstMatching(values, predicate) {
-  return values.map(cleanEnvValue).find(function(value) {
-    return value && predicate(value);
-  });
-}
-
-function getRedisConfig() {
-  const candidates = [
-    process.env.UPSTASH_REDIS_REST_URL,
-    process.env.KV_REST_API_URL,
-    process.env.UPSTASH_REDIS_REST_TOKEN,
-    process.env.KV_REST_API_TOKEN
-  ];
-
-  const url = firstMatching(candidates, function(value) {
-    return value.startsWith("https://");
-  });
-
-  const token = firstMatching(candidates, function(value) {
-    return !value.startsWith("https://") && !value.startsWith("rediss://");
-  });
-
-  if (!url || !token) {
-    throw new Error("Missing valid Upstash Redis REST credentials. Set an https:// REST URL and REST token in Vercel.");
-  }
-
-  return { url, token };
-}
 
 function stripDataUrl(dataUrl) {
   if (!dataUrl || typeof dataUrl !== "string") return null;
@@ -62,98 +26,6 @@ function getExt(mime) {
   return "jpg";
 }
 
-function getMonthKey() {
-  return new Date().toISOString().slice(0, 7);
-}
-
-function cleanKey(value) {
-  return String(value || "default-company")
-    .toLowerCase()
-    .replace(/[^a-z0-9-_]/g, "-")
-    .replace(/-+/g, "-")
-    .slice(0, 80);
-}
-
-async function redisGet(key) {
-  const redis = getRedisConfig();
-  const response = await fetch(
-    `${redis.url}/get/${encodeURIComponent(key)}`,
-    {
-      headers: {
-        Authorization: `Bearer ${redis.token}`
-      }
-    }
-  );
-
-  const data = await response.json();
-  return data.result;
-}
-
-async function redisSet(key, value) {
-  const redis = getRedisConfig();
-  await fetch(
-    `${redis.url}/set/${encodeURIComponent(key)}/${encodeURIComponent(value)}`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${redis.token}`
-      }
-    }
-  );
-}
-
-async function redisIncr(key) {
-  const redis = getRedisConfig();
-  const response = await fetch(
-    `${redis.url}/incr/${encodeURIComponent(key)}`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${redis.token}`
-      }
-    }
-  );
-
-  const data = await response.json();
-  return Number(data.result || 0);
-}
-
-async function sendLimitEmail({
-  companyKey,
-  companyName,
-  used,
-  limit,
-  customerName,
-  customerEmail,
-  customerPhone
-}) {
-  const alertSentKey = `visualizer:${companyKey}:${getMonthKey()}:limitEmailSent`;
-  const alreadySent = await redisGet(alertSentKey);
-
-  if (alreadySent === "yes") return;
-
-  await fetch(ALERT_EMAIL_FORM, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json"
-    },
-    body: JSON.stringify({
-      subject: "Visualizer monthly limit reached",
-      company: companyName,
-      companyKey,
-      used,
-      limit,
-      customerName: customerName || "-",
-      customerEmail: customerEmail || "-",
-      customerPhone: customerPhone || "-",
-      message: `${companyName} has reached the monthly visualizer limit of ${limit} previews.`
-    })
-  });
-
-  await redisSet(alertSentKey, "yes");
-}
-
 export default async function handler(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
@@ -165,6 +37,7 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: "Method not allowed" });
   }
 
+  let reservation=null;
   try {
     const {
       image,
@@ -177,78 +50,12 @@ export default async function handler(req, res) {
       hardware,
       countertop,
       backsplash,
-      flooring,
-
-      companyKey,
-      companyName,
-      monthlyLimit,
-
-      customerName,
-      customerEmail,
-      customerPhone
-    } = req.body || {};
-
-    getRedisConfig();
-
-    if (!process.env.OPENAI_API_KEY) {
-      return res.status(500).json({
-        error: "Missing OPENAI_API_KEY."
-      });
-    }
-
-    const safeCompanyKey = cleanKey(companyKey);
-    const safeCompanyName = companyName || safeCompanyKey;
-    const safeMonthlyLimit = Math.max(
-      1,
-      parseInt(monthlyLimit ?? DEFAULT_MONTHLY_LIMIT, 10) || DEFAULT_MONTHLY_LIMIT
-    );
-const customerRecord =
-  (await redisGet(`visualizer:customer:${safeCompanyKey}`)) ||
-  (await redisGet(`customer:${safeCompanyKey}`));
-
-if (customerRecord) {
-  try {
-    const customer = JSON.parse(customerRecord);
-    if (customer.status === "archived") {
-      return res.status(403).json({
-        error: "This account has been deactivated. Please contact your administrator."
-      });
-    }
-  } catch (_error) {
-    console.log("Could not parse customer record for status check.");
-  }
-}
-    
-    const monthKey = getMonthKey();
-    const usageKey = `visualizer:${safeCompanyKey}:${monthKey}:used`;
-
-    const usedNow = Number((await redisGet(usageKey)) || 0);
-
-    console.log({
-      companyKey: safeCompanyKey,
-      limit: safeMonthlyLimit,
-      usedNow
-    });
-
-    if (usedNow >= safeMonthlyLimit) {
-      sendLimitEmail({
-        companyKey: safeCompanyKey,
-        companyName: safeCompanyName,
-        used: usedNow,
-        limit: safeMonthlyLimit,
-        customerName,
-        customerEmail,
-        customerPhone
-      }).catch(function(err) {
-        console.log("Limit email failed:", err?.message || err);
-      });
-
-      return res.status(403).json({
-        error: "This account has reached its monthly preview limit. Please contact support to continue using the visualizer.",
-        used: usedNow,
-        limit: safeMonthlyLimit
-      });
-    }
+      flooring
+    }=req.body||{};
+    if(!process.env.OPENAI_API_KEY)return res.status(500).json({error:"Image service is not configured."});
+    const quota=await getGenerationQuota(req.body||{});
+    if(!quota.ok)return res.status(403).json({error:quota.error});
+    const safeMonthlyLimit=quota.limit;
 
     if (!image) {
       return res.status(400).json({ error: "Missing kitchen image." });
@@ -256,7 +63,7 @@ if (customerRecord) {
 
     const kitchenBase64 = stripDataUrl(image);
 
-    if (!kitchenBase64) {
+    if (!imageRef(image)) {
       return res.status(400).json({ error: "Invalid kitchen image." });
     }
 
@@ -264,13 +71,12 @@ if (customerRecord) {
     const kitchenExt = getExt(kitchenMime);
 
     const hasMainCustom =
-      color === "custom main color reference" && !!mainCustomColorImage;
+      isCustom(color) && !!imageRef(mainCustomColorImage);
 
     const hasBaseCustom =
-      (island === "custom base cabinet color reference" ||
-        island === "custom island color reference") &&
-      !!islandCustomColorImage;
+      isCustom(island) && !!imageRef(islandCustomColorImage);
 
+    if((isCustom(color)&&!hasMainCustom)||(isCustom(island)&&!hasBaseCustom))return res.status(400).json({error:"Upload the selected custom cabinet finish image again."});
     const mainBase64 = hasMainCustom
       ? stripDataUrl(mainCustomColorImage)
       : null;
@@ -305,9 +111,9 @@ if (customerRecord) {
 
     const selectedHardware = hardware || "matte black cabinet pulls";
 
-    const selectedCountertop = countertop || "";
-    const selectedBacksplash = backsplash || "";
-    const selectedFlooring = flooring || "";
+    const selectedCountertop = selection(countertop);
+    const selectedBacksplash = selection(backsplash);
+    const selectedFlooring = selection(flooring);
 
     const countertopInstruction = selectedCountertop
       ? `Replace only the visible countertop surfaces with ${selectedCountertop}. Preserve the exact countertop shape, edge, thickness, overhang, sink cutout, appliance openings, seams, shadows, and layout.`
@@ -321,15 +127,32 @@ if (customerRecord) {
       ? `Replace only the visible flooring with ${selectedFlooring}. Preserve the floor perspective, plank or tile scale, shadows, cabinets, appliances, furniture, rugs, walls, and room layout.`
       : "Keep the existing flooring unchanged.";
 
+    const guideType=profileType(selectedStyle);
+    const guide=await profileGuide(guideType);
+    const references=[];
+    let n=1+(guide?1:0)+(hasMainCustom?1:0)+(hasBaseCustom?1:0);
+    for(const [key,value] of [["countertop",selectedCountertop],["backsplash",selectedBacksplash],["flooring",selectedFlooring]]){
+      if(!isCustom(value))continue;
+      const ref=imageRef(req.body[key+"CustomImage"]||req.body[key+"CustomReference"]);
+      if(!ref)return res.status(400).json({error:"Upload the selected "+key+" reference again."});
+      references.push({key,ref,index:++n});
+    }
     const prompt = `
 Edit this exact kitchen photo.
 
-This is a cabinet refacing color preview, NOT a remodel.
+This is a cabinet refacing preview with REQUIRED changes to the removable door and drawer-front style, NOT a remodel.
+
+The original kitchen is the source of truth for layout only, not for old door face geometry.
+
+ATTACHMENTS: image 1 is the original kitchen. ${guide?"Image 2 is the required selected door and drawer geometry reference — do not copy its neutral color.":""}
+${hasMainCustom?"Upper finish swatch: image "+(guide?3:2)+".":""}
+${hasBaseCustom?"Base finish swatch: image "+(2+(guide?1:0)+(hasMainCustom?1:0))+".":""}
+${references.map(r=>"Image "+r.index+" is the selected "+r.key+" material reference.").join("\n")}
 
 The original uploaded kitchen photo is the source of truth.
 
 MOST IMPORTANT RULE:
-Preserve the exact existing cabinet layout and geometry.
+Preserve the exact existing cabinet BOX layout and openings; replace the geometry of every removable cabinet door and drawer face.
 
 Do NOT:
 - redesign the kitchen
@@ -339,18 +162,16 @@ Do NOT:
 - add drawers
 - remove doors
 - remove drawers
-- change cabinet sizes
+- change cabinet box sizes except an explicitly selected upper extension
 - change cabinet positions
 - move seams
-- move rails
-- move stiles
 - move face-frame openings
 - change appliance openings
 - change the camera angle
 - change the perspective
 - change the room shape
 
-Only change cabinet finish colors, hardware appearance, and the countertop, backsplash, or flooring only when those options are selected.
+Change the selected door and drawer profile, cabinet finish colors, hardware appearance, and the countertop, backsplash, or flooring only when those options are selected.
 
 CABINET GROUPS:
 Treat the cabinets as exactly two finish groups.
@@ -420,19 +241,18 @@ DOOR STYLE:
 The customer selected this door style:
 ${selectedStyle}
 
-Use this only as a light visual/profile reference.
+PRIMARY REQUIRED CHANGE: ${profileInstruction(selectedStyle)}
+Apply the selected door profile to EVERY cabinet door and drawer face, including uppers, lowers, island, pantry and drawers. Remove the original face profiles, rails, stiles and surface details as needed. A simple color change retaining the old profile is incorrect.
 
 Do NOT redraw or restructure the cabinet layout to force the door style.
 Do NOT change the number of cabinet doors.
 Do NOT change the number of drawer fronts.
 Do NOT change the size or position of doors or drawers.
 
-If applying the selected door style would change the original layout, preserve the original layout instead.
+Fit the new profile within each original door/drawer opening; preserve boxes and openings, never the old face profile.
 
 UPPER CABINET HEIGHT:
-${selectedUpperHeight}
-
-Only follow this if it can be done without changing the rest of the kitchen layout.
+${heightInstruction(selectedUpperHeight)}
 
 HARDWARE:
 Use this hardware style:
@@ -468,11 +288,11 @@ DO NOT CHANGE:
 - perspective
 
 FINAL SELF-CHECK:
-Before final output, inspect every cabinet below the countertop from left to right.
+Before final output, verify all door and drawer faces visibly match the selected profile, then inspect every cabinet below the countertop from left to right.
 
 If any lower cabinet door, drawer front, panel, frame, filler, toe kick, or exposed side is still the original finish, recolor it to the selected base/lower finish before finalizing.
 
-The result must look like the exact same kitchen photo with the existing cabinets professionally refinished.
+The result must look like the exact same kitchen photo with visibly new selected door and drawer fronts and professionally refaced finishes.
 `.trim();
 
     const form = new FormData();
@@ -488,6 +308,8 @@ The result must look like the exact same kitchen photo with the existing cabinet
         { type: kitchenMime }
       )
     );
+
+    if(guide)form.append("image[]",new File([guide],guideType+"-door-profile.png",{type:"image/png"}));
 
     if (hasMainCustom && mainBase64) {
       form.append(
@@ -511,6 +333,11 @@ The result must look like the exact same kitchen photo with the existing cabinet
       );
     }
 
+    for(const r of references){
+      const mime=getMimeType(r.ref);form.append("image[]",new File([Buffer.from(stripDataUrl(r.ref),"base64")],r.key+"-reference."+getExt(mime),{type:mime}));
+    }
+    reservation=await reserveGeneration(quota);
+    if(!reservation.ok)return res.status(403).json({error:"Preview limit reached or remaining previews are in progress.",used:reservation.used,limit:quota.limit});
     const openaiResponse = await fetch("https://api.openai.com/v1/images/edits", {
       method: "POST",
       headers: {
@@ -533,19 +360,9 @@ The result must look like the exact same kitchen photo with the existing cabinet
     const imageBase64 = result?.data?.[0]?.b64_json;
     const imageUrl = result?.data?.[0]?.url;
 
-    const updatedUsed = await redisIncr(usageKey);
-
-    if (updatedUsed >= safeMonthlyLimit) {
-      await sendLimitEmail({
-        companyKey: safeCompanyKey,
-        companyName: safeCompanyName,
-        used: updatedUsed,
-        limit: safeMonthlyLimit,
-        customerName,
-        customerEmail,
-        customerPhone
-      });
-    }
+    if (!imageBase64 && !imageUrl) return res.status(502).json({error:"No image returned from OpenAI."});
+    const updatedUsed=await finishGeneration(reservation,true);
+    reservation=null;
 
     if (imageBase64) {
       return res.status(200).json({
@@ -567,8 +384,8 @@ The result must look like the exact same kitchen photo with the existing cabinet
       error: "No image returned from OpenAI."
     });
   } catch (error) {
-    return res.status(500).json({
-      error: error?.message || "Server error."
-    });
+    return res.status(500).json({error:"Could not generate preview. Please try again."});
+  } finally {
+    if(reservation?.ok)await finishGeneration(reservation,false).catch(()=>{});
   }
 }
