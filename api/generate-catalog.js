@@ -1,5 +1,7 @@
 import {getGenerationQuota,reserveGeneration,finishGeneration} from "./_lib/generationQuota.js";
-import {applyCatalogInstructions,selection,isCustom,imageRef,imageEditSize,previewFrameMatches,finishMaterialTile} from "./_lib/cabinetRendering.js";
+import sharp from "sharp";
+import {buildConversationalCatalogRequest,readConversationalCatalogResult,CONVERSATION_MODEL,CONVERSATION_IMAGE_MODEL} from "./_lib/conversationalCatalog.js";
+import {selection,isCustom,imageRef,imageEditSize,previewFrameMatches,finishMaterialTile} from "./_lib/cabinetRendering.js";
 export const config = {
   api: {
     bodyParser: {
@@ -13,9 +15,8 @@ import {
   updateGenerationRecord
 } from "./_lib/generationInspectorStore.js";
 
-const DEFAULT_CATALOG_IMAGE_MODEL = "gpt-image-2";
+const DEFAULT_CATALOG_IMAGE_MODEL = CONVERSATION_IMAGE_MODEL;
 const CATALOG_IMAGE_QUALITY = "high";
-const CLEAN_TEST_COMPANY_KEY = "13333";
 
 function stripDataUrl(dataUrl) {
   if (!dataUrl || typeof dataUrl !== "string") return null;
@@ -109,246 +110,89 @@ function appendImage(form, dataUrl, fallbackName) {
   return true;
 }
 
-export default async function handler(req, res) {
-  res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
-  if (req.method === "OPTIONS") return res.status(200).end();
-  if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
+// Prefer the uploaded, customer-facing reference. Old clients that have only a
+// saved reference still work, but the full original always takes priority.
+async function colorHex(reference,explicit){
+  if(/^#[0-9a-f]{6}$/i.test(explicit||""))return explicit;
+  if(!imageRef(reference))return "";
+  try{
+    const sample=await finishMaterialTile(reference);
+    if(!sample)return "";
+    const stats=await sharp(Buffer.from(sample.split(",")[1],"base64")).stats();
+    return "#"+stats.channels.slice(0,3).map(c=>Math.round(c.mean).toString(16).padStart(2,"0")).join("");
+  }catch{return "";}
+}
 
+export default async function handler(req,res){
+  res.setHeader("Access-Control-Allow-Origin","*");
+  res.setHeader("Access-Control-Allow-Methods","POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers","Content-Type");
+  if(req.method==="OPTIONS")return res.status(200).end();
+  if(req.method!=="POST")return res.status(405).json({error:"Method not allowed"});
   let reservation=null;
-  try {
-    const body = req.body || {};
-    if (!process.env.OPENAI_API_KEY) return res.status(500).json({ error: "Missing OPENAI_API_KEY." });
-    if (!body.image) return res.status(400).json({ error: "Missing kitchen image." });
-    if (!imageRef(body.image)) return res.status(400).json({ error: "Invalid kitchen image." });
-
+  try{
+    const body=req.body||{};
+    if(!process.env.OPENAI_API_KEY)return res.status(500).json({error:"Missing OPENAI_API_KEY."});
+    if(!imageRef(body.image))return res.status(400).json({error:"Upload a valid kitchen photo."});
     const quota=await getGenerationQuota(body);
     if(!quota.ok)return res.status(403).json({error:quota.error});
-    const safeCompanyKey=quota.key,safeMonthlyLimit=quota.limit;
-    const cleanPromptTest=safeCompanyKey===CLEAN_TEST_COMPANY_KEY;
-
-    const mainReference = imageRef(isCustom(body.color)?(body.mainCustomColorImage||body.mainCustomReference):(body.catalogSwatchReference||body.mainCustomReference||body.mainCustomColorImage||body.mainCustomColorData));
+    const originalDoor=imageRef(body.catalogDoorSourceReference);
+    const door=originalDoor||imageRef(body.catalogDoorReference);
+    const drawer=imageRef(body.catalogDrawerSourceReference)||(!originalDoor?imageRef(body.catalogDrawerReference):null);
+    if(!door)return res.status(400).json({error:"The selected style needs an original door photo in Catalog Manager. Select the style again after the catalog loads."});
+    const upper=imageRef(isCustom(body.color)?body.mainCustomColorImage||body.mainCustomReference:body.catalogSwatchReference||body.mainCustomReference||body.mainCustomColorImage||body.mainCustomColorData);
     const sameBase=Object.hasOwn(body,"island")&&!selection(body.island);
-    const baseReference=sameBase?mainReference:imageRef(isCustom(body.island)?(body.islandCustomColorImage||body.islandCustomReference):(body.catalogBaseSwatchReference||body.islandCustomReference||body.islandCustomColorImage||body.islandCustomColorData))||mainReference;
-    const doorSource=imageRef(body.catalogDoorSourceReference);
-    const drawerSource=imageRef(body.catalogDrawerSourceReference);
-    // The actual selected manufacturer photograph is authoritative. A generated
-    // geometry master remains a fallback for older catalog entries.
-    const doorReference=doorSource||imageRef(body.catalogDoorReference);
-    const drawerReference=drawerSource||imageRef(body.catalogDrawerReference);
-    const requireDrawerReference = body.requireDrawerReference === true;
-    const doorConstructionType = normalizeConstructionType(body.catalogDoorConstructionType);
-    const drawerConstructionType = normalizeConstructionType(body.catalogDrawerConstructionType);
-    const requireConstructionTypes = body.requireConstructionTypes === true;
-    const doorProfileDescription = String(body.catalogDoorProfileDescription || "").trim();
-    const drawerProfileDescription = String(body.catalogDrawerProfileDescription || "").trim();
-    const doorProfileMustAvoid = String(body.catalogDoorProfileMustAvoid || "").trim();
-    const drawerProfileMustAvoid = String(body.catalogDrawerProfileMustAvoid || "").trim();
-    const requireProfileDescriptions = body.requireProfileDescriptions === true;
-    const countertopReference = (!Object.hasOwn(body,"countertop")||isCustom(body.countertop))?imageRef(body.countertopCustomReference||body.countertopCustomImage):null;
-    if(isCustom(body.countertop)&&!countertopReference)return res.status(400).json({error:"Upload the selected countertop reference again."});
-    const backsplashReference = (!Object.hasOwn(body,"backsplash")||isCustom(body.backsplash))?imageRef(body.backsplashCustomReference||body.backsplashCustomImage):null;
-    if(isCustom(body.backsplash)&&!backsplashReference)return res.status(400).json({error:"Upload the selected backsplash reference again."});
-    const flooringReference = (!Object.hasOwn(body,"flooring")||isCustom(body.flooring))?imageRef(body.flooringCustomReference||body.flooringCustomImage):null;
-    if(isCustom(body.flooring)&&!flooringReference)return res.status(400).json({error:"Upload the selected flooring reference again."});
-
-    if (!doorReference) {
-      return res.status(400).json({ error: "Catalog door image was not sent. Select a catalog door again and generate after the page finishes loading." });
+    const customBase=imageRef(body.islandCustomColorImage||body.islandCustomReference);
+    const base=sameBase?upper:imageRef(isCustom(body.island)?customBase:body.catalogBaseSwatchReference||body.islandCustomReference||body.islandCustomColorImage||body.islandCustomColorData)||upper;
+    if(isCustom(body.color)&&!upper)return res.status(400).json({error:"Upload the selected custom upper finish again."});
+    if(isCustom(body.island)&&!customBase)return res.status(400).json({error:"Upload the selected custom base finish again."});
+    const surfaces={};
+    for(const key of ["countertop","backsplash","flooring"]){
+      if(!isCustom(body[key]))continue;
+      surfaces[key]=imageRef(body[key+"CustomReference"]||body[key+"CustomImage"]);
+      if(!surfaces[key])return res.status(400).json({error:"Upload the selected "+key+" reference again."});
     }
-    if (requireDrawerReference && !drawerReference) {
-      return res.status(400).json({ error: "Catalog drawer image was not sent. Add and generate the separate AI drawer reference in Catalog Manager before creating this premium custom preview." });
-    }
-    if (!cleanPromptTest && requireConstructionTypes && !doorConstructionType) {
-      return res.status(400).json({ error: "Catalog door construction type was not sent. Edit this door in Catalog Manager and select Inset, Raised panel, or Slab." });
-    }
-    if (!cleanPromptTest && requireConstructionTypes && !drawerConstructionType) {
-      return res.status(400).json({ error: "Catalog drawer-front construction type was not sent. Edit this door in Catalog Manager and select Inset, Raised panel, or Slab for its drawer front." });
-    }
-    if (!cleanPromptTest && requireProfileDescriptions && (!doorProfileDescription || !drawerProfileDescription || !doorProfileMustAvoid || !drawerProfileMustAvoid || body.profileAnalysisStatus !== "ready")) {
-      return res.status(400).json({ error: "This style needs current door and drawer geometry descriptions. Generate them in Catalog Manager, save the catalog, and reload the visualizer." });
-    }
-    if (!mainReference) {
-      return res.status(400).json({ error: "Catalog color swatch image was not sent. Select a catalog color swatch again and generate after the page finishes loading." });
-    }
-
-    if(isCustom(body.island)&&!imageRef(body.islandCustomColorImage||body.islandCustomReference))return res.status(400).json({error:"Upload the selected custom base finish again."});
-    const imageModel = DEFAULT_CATALOG_IMAGE_MODEL;
-    const outputSize=await imageEditSize(body.image);
-    if(!outputSize)return res.status(400).json({error:"Please upload a valid kitchen photo with an aspect ratio between 1:3 and 3:1."});
-    const activePromptVersion="v14-consistent-upper-base-profile";
-    const upperMaterialRef=await finishMaterialTile(mainReference);
-    const lowerMaterialRef=baseReference===mainReference?upperMaterialRef:await finishMaterialTile(baseReference);
-    if(!upperMaterialRef||!lowerMaterialRef)return res.status(400).json({error:"Could not read the selected cabinet finish. Choose a valid finish sample and try again."});
+    const size=await imageEditSize(body.image);
+    if(!size)return res.status(400).json({error:"Please upload a valid kitchen photo with an aspect ratio between 1:3 and 3:1."});
     const details=selectedDetails(body);
     if(sameBase){details.baseName=details.upperName;details.baseHex=details.upperHex;}
-    for(const key of ["countertop","backsplash","flooring"]){if(Object.hasOwn(body,key))details[key]=selection(body[key]);}
-    const selectedPrompt=applyCatalogInstructions(body,{doorSource:!!doorSource,drawerSource:!!drawerSource,drawer:!!drawerReference,upper:!!mainReference,base:!!baseReference&&baseReference!==mainReference,countertop:!!countertopReference,backsplash:!!backsplashReference,flooring:!!flooringReference},details);
- 
-    const form = new FormData();
-    const generationId = createGenerationId();
-    const generationStartedAt = Date.now();
-    const attachedImages = [];
-    function observeImage(role, dataUrl, fallbackName) {
-      if (stripDataUrl(dataUrl)) {
-        attachedImages.push(describeImage(role, dataUrl, `${fallbackName}.${getExt(getMimeType(dataUrl, "image/jpeg"))}`, attachedImages.length + 1));
-      }
-    }
-    const attachmentStatus = {
-      kitchen: false,
-      catalogDoor: false,
-      catalogDrawer: !drawerReference,
-      upperSwatch: false,
-      baseSwatch: !baseReference || baseReference === mainReference,
-      countertop: !countertopReference,
-      backsplash: !backsplashReference,
-      flooring: !flooringReference
-    };
-    form.append("model", imageModel);
-    form.append("prompt", selectedPrompt);
-    form.append("size", outputSize);
-    form.append("quality", CATALOG_IMAGE_QUALITY);
-    attachmentStatus.kitchen = appendImage(form, body.image, "kitchen");
-    if (attachmentStatus.kitchen) observeImage("Kitchen photo", body.image, "kitchen");
-    attachmentStatus.catalogDoor = appendImage(form, doorReference, "selected-catalog-door-exact-reference");
-    if (attachmentStatus.catalogDoor) observeImage(doorSource?"Original catalog door photograph":"Approved AI cabinet door master", doorReference, "selected-catalog-door-exact-reference");
-    if (drawerReference) attachmentStatus.catalogDrawer = appendImage(form, drawerReference, "selected-catalog-drawer-front-reference");
-    if (attachmentStatus.catalogDrawer && drawerReference) observeImage(drawerSource?"Original catalog drawer photograph":"Approved AI drawer-front master", drawerReference, "selected-catalog-drawer-front-reference");
-    attachmentStatus.upperSwatch = appendImage(form, upperMaterialRef, "selected-upper-swatch-reference");
-    if (attachmentStatus.upperSwatch) observeImage("Upper finish material tile", upperMaterialRef, "selected-upper-swatch-reference");
-    if (baseReference && baseReference !== mainReference) attachmentStatus.baseSwatch = appendImage(form, lowerMaterialRef, "selected-base-swatch-reference");
-    if (attachmentStatus.baseSwatch && baseReference && baseReference !== mainReference) observeImage("Base finish material tile", lowerMaterialRef, "selected-base-swatch-reference");
-    if (countertopReference) attachmentStatus.countertop = appendImage(form, countertopReference, "selected-countertop-reference");
-    if (attachmentStatus.countertop && countertopReference) observeImage("Countertop reference", countertopReference, "selected-countertop-reference");
-    if (backsplashReference) attachmentStatus.backsplash = appendImage(form, backsplashReference, "selected-backsplash-reference");
-    if (attachmentStatus.backsplash && backsplashReference) observeImage("Backsplash reference", backsplashReference, "selected-backsplash-reference");
-    if (flooringReference) attachmentStatus.flooring = appendImage(form, flooringReference, "selected-flooring-reference");
-    if (attachmentStatus.flooring && flooringReference) observeImage("Flooring reference", flooringReference, "selected-flooring-reference");
-
-    if (!attachmentStatus.kitchen) return res.status(400).json({ error: "Kitchen image could not be attached. Upload the kitchen photo again and retry." });
-    if (!attachmentStatus.catalogDoor) return res.status(400).json({ error: "Catalog door image could not be attached. Select the catalog door again after the page finishes loading." });
-    if (drawerReference && !attachmentStatus.catalogDrawer) return res.status(400).json({ error: "Catalog drawer front image could not be attached. Select the catalog door style again after the page finishes loading." });
-    if (!attachmentStatus.upperSwatch) return res.status(400).json({ error: "Catalog finish swatch could not be attached. Select the catalog color swatch again after the page finishes loading." });
-
-    const inspectorPayload = {
-      model: imageModel,
-      size: outputSize,
-      quality: CATALOG_IMAGE_QUALITY,
-      promptVersion: activePromptVersion,
-      prompt: selectedPrompt,
-      generationMode: "single-pass",
-      requestCount: 1,
-      passes: [{ stage: "combined", prompt: selectedPrompt }],
-      attachmentStatus,
-      attachments: attachedImages.map(function(image) {
-        return {
-          order: image.order,
-          role: image.role,
-          fileName: image.fileName,
-          mime: image.mime,
-          bytes: image.bytes,
-          dataUrl: image.dataUrl
-        };
-      })
-    };
+    for(const key of ["countertop","backsplash","flooring"])if(Object.hasOwn(body,key))details[key]=selection(body[key]);
+    details.upperHex=await colorHex(upper,details.upperHex);
+    details.baseHex=sameBase?details.upperHex:await colorHex(base,body.baseSwatchHex||body.islandCustomHex||"");
+    const {request,prompt,images}=buildConversationalCatalogRequest(body,details,size,{door,drawer,upper,base,...surfaces,doorKind:originalDoor?"catalog":"legacy"});
+    const generationId=createGenerationId(),started=Date.now(),version="v20-conversational-cabinet-hardware";
+    const attachedImages=images.map((item,i)=>describeImage(item.role,item.reference,item.fileName+"."+getExt(getMimeType(item.reference)),i+1));
+    const attachmentStatus={kitchen:true,catalogDoor:true,catalogDrawer:!!drawer,upperSwatch:!!upper||!!details.upperHex,baseSwatch:!!base||!!details.baseHex,localCatalogProjection:false};
     reservation=await reserveGeneration(quota);
     if(!reservation.ok)return res.status(403).json({error:"Preview limit reached or remaining previews are in progress.",used:reservation.used,limit:quota.limit});
     await saveGenerationRecord({
-      generationId,
-      timestamp: new Date(generationStartedAt).toISOString(),
-      status: "sent",
-      model: imageModel,
-      promptVersion: activePromptVersion,
-      quality: CATALOG_IMAGE_QUALITY,
-      attachmentStatus,
-      summary: {
-        manufacturer: body.manufacturer || body.selectedCatalog || "",
-        cabinetLine: body.cabinetLine || "",
-        doorStyle: body.catalogDoorName || body.selectedDoorStyle || body.style || "",
-        drawerFront: body.catalogDrawerName || "",
-        doorConstructionType: cleanPromptTest ? "" : doorConstructionType,
-        drawerConstructionType: cleanPromptTest ? "" : drawerConstructionType,
-        doorProfileDescription: cleanPromptTest ? "" : doorProfileDescription,
-        drawerProfileDescription: cleanPromptTest ? "" : drawerProfileDescription,
-        doorProfileMustAvoid: cleanPromptTest ? "" : doorProfileMustAvoid,
-        drawerProfileMustAvoid: cleanPromptTest ? "" : drawerProfileMustAvoid,
-        promptMode: cleanPromptTest ? "clean-reference-only" : "catalog-guided",
-        requestCount: 1,
-        upperFinish: body.upperSwatchName || body.selectedFinishColor || body.color || "",
-        baseFinish: body.baseSwatchName || body.selectedBaseFinishColor || body.island || body.upperSwatchName || "",
-        countertop: body.countertop || "",
-        backsplash: body.backsplash || "",
-        flooring: body.flooring || ""
-      },
-      prompt: selectedPrompt,
-      payload: inspectorPayload,
-      referenceImages: attachedImages,
-      warnings: attachedImages.length ? [] : ["No image attachments were recorded before OpenAI request."]
-    }).catch(function(error) {
-      console.warn("Generation inspector logging skipped.", error?.message || error);
-    });
-
-    const openaiResponse = await fetch("https://api.openai.com/v1/images/edits", { method: "POST", headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}` }, body: form });
-    let result = await openaiResponse.json();
-    if (!openaiResponse.ok) {
-      await updateGenerationRecord(generationId, {
-        status: "error",
-        result: {
-          generationTimeMs: Date.now() - generationStartedAt,
-          image: "",
-          imageSize: ""
-        },
-        error: {
-          status: openaiResponse.status,
-          message: result?.error?.message || result?.message || "OpenAI image edit failed."
-        }
-      }).catch(function(error) {
-        console.warn("Generation inspector error logging skipped.", error?.message || error);
-      });
-      return res.status(openaiResponse.status).json({ error: result?.error?.message || result?.message || "OpenAI image edit failed." });
+      generationId,timestamp:new Date(started).toISOString(),status:"sent",
+      model:DEFAULT_CATALOG_IMAGE_MODEL,quality:CATALOG_IMAGE_QUALITY,promptVersion:version,prompt,attachmentStatus,
+      summary:{manufacturer:body.manufacturer||body.selectedCatalog||"",cabinetLine:body.cabinetLine||"",doorStyle:details.doorName,drawerFront:body.catalogDrawerName||"",upperFinish:details.upperName,baseFinish:details.baseName,countertop:details.countertop||"",backsplash:details.backsplash||"",flooring:details.flooring||"",promptMode:"conversational-reference-edit",requestCount:1},
+      payload:{model:DEFAULT_CATALOG_IMAGE_MODEL,mainlineModel:CONVERSATION_MODEL,endpoint:"/v1/responses",size,quality:CATALOG_IMAGE_QUALITY,promptVersion:version,prompt,generationMode:"conversational-reference-edit",requestCount:1,maxImageCalls:1,passes:[{stage:"vision-guided image edit",prompt}],attachmentStatus,attachments:attachedImages},
+      referenceImages:attachedImages,warnings:originalDoor?[]:["Legacy saved door reference used; original photo was not supplied by this client."]
+    }).catch(error=>console.warn("Generation inspector logging skipped.",error?.message||error));
+    const response=await fetch("https://api.openai.com/v1/responses",{method:"POST",headers:{Authorization:`Bearer ${process.env.OPENAI_API_KEY}`,"Content-Type":"application/json"},body:JSON.stringify(request)});
+    const result=await response.json();
+    if(!response.ok){
+      const message=result?.error?.message||result?.message||"OpenAI image edit failed.";
+      await updateGenerationRecord(generationId,{status:"error",error:{status:response.status,message}}).catch(()=>{});
+      return res.status(response.status).json({error:message});
     }
-
-    const imageBase64 = result?.data?.[0]?.b64_json;
-    const imageUrl = result?.data?.[0]?.url;
-    if(imageBase64&&!(await previewFrameMatches(imageBase64,outputSize))){
-      await updateGenerationRecord(generationId,{status:"error",error:{status:502,message:"Preview returned the wrong image dimensions."}}).catch(()=>{});
-      return res.status(502).json({error:"The preview did not preserve the original photo frame. Please try again; no preview was used."});
+    const edited=readConversationalCatalogResult(result);
+    if(edited.error||!(await previewFrameMatches(edited.imageBase64,size))){
+      const message=edited.error||"The preview did not preserve the original photo frame. Please try again; no preview was used.";
+      await updateGenerationRecord(generationId,{status:"error",error:{status:502,message}}).catch(()=>{});
+      return res.status(502).json({error:message});
     }
-    const updatedUsed = imageBase64 ? await finishGeneration(reservation,true) : reservation.used;
-    if(imageBase64)reservation=null;
-    const generatedImage = imageBase64 ? `data:image/png;base64,${imageBase64}` : imageUrl || "";
-    if (generatedImage) {
-      await updateGenerationRecord(generationId, {
-        status: "complete",
-        result: {
-          generationTimeMs: Date.now() - generationStartedAt,
-          image: "",
-          imageSize: imageSizeLabel(generatedImage)
-        }
-      }).catch(function(error) {
-        console.warn("Generation inspector result logging skipped.", error?.message || error);
-      });
-    }
-    if (imageBase64) return res.status(200).json({ image: `data:image/png;base64,${imageBase64}`, used: updatedUsed, limit: safeMonthlyLimit });
-    // Generated URL-only responses cannot be independently verified; do not consume an allowance.
-    await updateGenerationRecord(generationId, {
-      status: "error",
-      result: {
-        generationTimeMs: Date.now() - generationStartedAt,
-        image: "",
-        imageSize: ""
-      },
-      error: {
-        status: 500,
-        message: "No image returned from OpenAI."
-      }
-    }).catch(function(error) {
-      console.warn("Generation inspector empty result logging skipped.", error?.message || error);
-    });
-    return res.status(500).json({ error: "No image returned from OpenAI." });
-  } catch (error) {
+    const used=await finishGeneration(reservation,true);
+    reservation=null;
+    const image="data:image/png;base64,"+edited.imageBase64;
+    await updateGenerationRecord(generationId,{status:"complete",result:{generationTimeMs:Date.now()-started,image:"",imageSize:imageSizeLabel(image),revisedPrompt:edited.revisedPrompt}}).catch(()=>{});
+    return res.status(200).json({image,used,limit:quota.limit});
+  }catch(error){
     return res.status(500).json({error:"Could not generate preview. Please try again."});
-  } finally {
+  }finally{
     if(reservation?.ok)await finishGeneration(reservation,false).catch(()=>{});
   }
 }

@@ -1,136 +1,198 @@
-// Run: node --experimental-test-module-mocks --test tests/cabinet-rendering.test.mjs.
+// Run: node --experimental-test-module-mocks --test tests/cabinet-rendering.test.mjs
 // No real customer records, Redis, or paid AI calls.
 import {test,mock} from "node:test";
 import assert from "node:assert/strict";
 import sharp from "sharp";
-import {imageEditSize,finishMaterialTile} from "../api/_lib/cabinetRendering.js";
-mock.module("../api/_lib/generationInspectorStore.js",{exports:{saveGenerationRecord:async()=>{},updateGenerationRecord:async()=>{}}});
-let fakeRedis;
+import {readFile} from "node:fs/promises";
+import {imageEditSize,profileGuide} from "../api/_lib/cabinetRendering.js";
+import {buildConversationalCatalogRequest} from "../api/_lib/conversationalCatalog.js";
+let fakeRedis,records,updates;
 mock.module("../api/_lib/redisClient.js",{exports:{getRedis:()=>fakeRedis}});
+mock.module("../api/_lib/generationInspectorStore.js",{exports:{saveGenerationRecord:async record=>{records.push(record)},updateGenerationRecord:async(id,record)=>{updates.push({id,...record})}}});
 const {default:standard}=await import("../api/generate.js");
 const {default:catalog}=await import("../api/generate-catalog.js");
 const png=await sharp({create:{width:32,height:32,channels:3,background:"#8ea5ab"}}).png().toBuffer();
 const png2=await sharp({create:{width:32,height:32,channels:3,background:"#aa8b72"}}).png().toBuffer();
 const img="data:image/png;base64,"+png.toString("base64"),swatch="data:image/png;base64,"+png2.toString("base64");
 const body={image:img,companyKey:"fixture",monthlyLimit:200,color:"white",island:"",hardware:"matte black cabinet pulls"};
-const cat={...body,catalogDoorName:"Raised panel",catalogDoorReference:img,catalogSwatchReference:swatch,upperSwatchName:"Gray"};
-async function invoke(handler,payload,{empty=false,used=0,limit=200,status="active",wrongFrame=false}={}){
-  const original=globalThis.fetch;let calls=[],increments=0;
+const cat={...body,catalogDoorName:"Sen Ridge",catalogDoorSourceReference:swatch,catalogDoorReference:img,upperSwatchName:"Sage",upperSwatchHex:"#778372",baseSwatchName:"Walnut",baseSwatchHex:"#8a6648",island:"walnut"};
+async function invoke(handler,payload,{empty=false,used=0,limit=200,status="active",wrongFrame=false,responseMode="complete",method="POST"}={}){
+  const original=globalThis.fetch;let calls=[],increments=0;records=[];updates=[];
   process.env.UPSTASH_REDIS_REST_URL="https://fixture.invalid";
   process.env.UPSTASH_REDIS_REST_TOKEN="fixture";
   process.env.OPENAI_API_KEY="fixture";
-  let pending=new Set();
-  fakeRedis={
-    get:async key=>key.startsWith("customer:")?{monthlyLimit:limit,status}:null,
-    set:async()=>true,
-    eval:async(script,keys,args)=>{
-      if(script.includes("ZREMRANGEBYSCORE")){
-        if(used+increments+pending.size>=args[1])return [0,used+increments];
-        pending.add(args[3]);return [1,used+increments];
-      }
-      if(pending.delete(args[0])&&args[1]==="1")increments++;
-      return used+increments;
+  const pending=new Set();
+  fakeRedis={get:async key=>key.startsWith("customer:")?{monthlyLimit:limit,status}:null,set:async()=>true,eval:async(script,keys,args)=>{
+    if(script.includes("ZREMRANGEBYSCORE")){
+      if(used+increments+pending.size>=args[1])return [0,used+increments];
+      pending.add(args[3]);return [1,used+increments];
     }
-  };
+    if(pending.delete(args[0])&&args[1]==="1")increments++;
+    return used+increments;
+  }};
   globalThis.fetch=async(url,init)=>{
     const u=String(url);
-    if(u==="https://api.openai.com/v1/images/edits"){
-      calls.push({prompt:init.body.get("prompt"),files:init.body.getAll("image[]"),size:init.body.get("size"),model:init.body.get("model")});
-      const [w,h]=init.body.get("size").split("x").map(Number);
-      const edited=wrongFrame?png:await sharp({create:{width:w,height:h,channels:3,background:"#8ea5ab"}}).png().toBuffer();
-      return {ok:true,json:async()=>({data:empty?[]:[{b64_json:edited.toString("base64")}]})};
-    }
-    throw Error("Unexpected third-party request "+u);
+    assert.equal(u,"https://api.openai.com/v1/responses");
+    const request=JSON.parse(init.body);calls.push({endpoint:u,request});
+    const [w,h]=request.tools[0].size.split("x").map(Number);
+    const edited=wrongFrame?png:await sharp({create:{width:w,height:h,channels:3,background:"#8ea5ab"}}).png().toBuffer();
+    const imageCall={type:"image_generation_call",status:"completed",revised_prompt:"Fixture edited photo",result:edited.toString("base64")};
+    if(responseMode==="unavailable")return {ok:false,status:404,json:async()=>({error:{message:"Model not available"}})};
+    if(responseMode==="network")throw new Error("network fixture");
+    const output=empty?[]:responseMode==="duplicate"?[imageCall,imageCall]:responseMode==="incomplete"?[{...imageCall,status:"incomplete"}]:[imageCall];
+    return {ok:true,json:async()=>({status:"completed",output})};
   };
   const res={code:0,data:null,setHeader(){},status(n){this.code=n;return this;},json(v){this.data=v;return this;},end(){}};
-  try{await handler({method:"POST",body:payload},res);return {...res,calls,increments};}finally{globalThis.fetch=original;}
+  try{await handler({method,body:payload},res);return {...res,calls,increments,pending:pending.size,records:[...records],updates:[...updates]};}finally{globalThis.fetch=original;}
 }
-test("three different selected profiles send distinct mandatory geometry images",async()=>{
-  const images=[];
+const contents=r=>r.calls[0].request.input[0].content;
+const inputs=r=>contents(r).slice(1).map(x=>x.image_url);
+const prompt=r=>contents(r)[0].text;
+function checkEngine(r){
+  const req=r.calls[0].request;
+  assert.equal(r.calls.length,1);assert.equal(req.model,"gpt-6.3-astra");
+  assert.equal(req.max_tool_calls,1);assert.equal(req.store,false);assert.equal(req.parallel_tool_calls,false);
+  assert.deepEqual(req.tool_choice,{type:"image_generation"});
+  assert.equal(req.tools.length,1);assert.equal(req.tools[0].model,"gpt-image-2.6-sunburst");
+  assert.equal(req.tools[0].quality,"high");assert.equal(req.tools[0].action,"edit");assert.equal(req.tools[0].output_format,"png");
+  assert.ok(contents(r).slice(1).every(x=>x.detail==="high"));
+}
+test("standard built-in profiles remain distinct and use the new rendering engine once",async()=>{
+  const refs=[];
   for(const [style,kind] of [["shaker cabinet doors","shaker"],["raised panel cabinet doors","raised"],["flat panel cabinet doors","slab"]]){
-    const r=await invoke(standard,{...body,style});
-    assert.equal(r.code,200,r.data?.error);assert.equal(r.increments,1);
-    const c=r.calls[0];assert.equal(c.files[1].name,kind+"-door-profile.png");
-    assert.match(c.prompt,/PRIMARY REQUIRED CHANGE/);assert.doesNotMatch(c.prompt,/light visual\/profile reference|move rails\n- move stiles/);
-    images.push(Buffer.from(await c.files[1].arrayBuffer()).toString("base64"));
+    const r=await invoke(standard,{...body,style});assert.equal(r.code,200,r.data?.error);assert.equal(r.increments,1);checkEngine(r);
+    assert.equal(inputs(r)[0],img);
+    assert.equal(inputs(r)[1],"data:image/png;base64,"+(await profileGuide(kind)).toString("base64"));
+    assert.match(prompt(r),/Treat image 2 as geometry only/);refs.push(inputs(r)[1]);
   }
-  assert.equal(new Set(images).size,3);
+  assert.equal(new Set(refs).size,3);
 });
-test("standard sends selected surface refs not stale uploads; upper height changes",async()=>{
-  const r=await invoke(standard,{...body,style:"slab",upperHeight:"extend upper cabinets to ceiling",countertop:"custom countertop reference",countertopCustomImage:swatch,backsplash:"",backsplashCustomImage:swatch});
-  assert.equal(r.code,200,r.data?.error);
-  assert.deepEqual(r.calls[0].files.map(f=>f.name),["kitchen.png","slab-door-profile.png","countertop-reference.png"]);
-  assert.match(r.calls[0].prompt,/Extend ONLY/);assert.match(r.calls[0].prompt,/Image 3 is the selected countertop/);
+test("standard custom style without a reference retains its descriptive selection",async()=>{
+  const r=await invoke(standard,{...body,style:"custom bead profile 427"});
+  assert.equal(r.code,200,r.data?.error);checkEngine(r);
+  assert.deepEqual(inputs(r),[img]);assert.match(prompt(r),/custom bead profile 427/);
 });
-test("legacy catalog with no drawer attachment does not interpret upper swatch as drawer",async()=>{
-  const r=await invoke(catalog,cat);assert.equal(r.code,200,r.data?.error);
-  assert.deepEqual(r.calls[0].files.map(f=>f.name),["kitchen.png","selected-catalog-door-exact-reference.png","selected-upper-swatch-reference.png"]);
-  assert.match(r.calls[0].prompt,/3\. Upper finish swatch/);assert.match(r.calls[0].prompt,/No separate drawer-front master/);
+test("both default catalog endpoint and old test URLs send exact original unmodified door photo",async()=>{
+  const combo=await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="410"><rect width="200" height="410" fill="#d6b187"/><rect y="94" width="200" height="8" fill="#523721"/><rect x="24" y="141" width="152" height="229" fill="#96683c"/></svg>')).png().toBuffer();
+  const original="data:image/png;base64,"+combo.toString("base64");
+  for(const mode of [undefined,"conversational-catalog-photo","direct-catalog-photo","catalog-photo-projection"]){
+    const r=await invoke(catalog,{...cat,renderMode:mode,catalogDoorSourceReference:original,requireDrawerReference:true,requireProfileDescriptions:true,requireConstructionTypes:true});
+    assert.equal(r.code,200,r.data?.error);assert.equal(r.increments,1);checkEngine(r);
+    assert.deepEqual(inputs(r),[img,original]);
+    assert.match(prompt(r),/exact cabinet door design in image 2/);
+    assert.match(prompt(r),/tall hinged door and a shorter matching drawer sample/);
+    assert.doesNotMatch(prompt(r),/locator color|chroma key/);
+    assert.equal(r.data.projectionSummary,undefined);
+  }
 });
-test("catalog with separate drawer, upper, base and countertop has correct exact roles",async()=>{
-  const r=await invoke(catalog,{...cat,island:"navy",catalogDrawerReference:swatch,catalogBaseSwatchReference:img,countertop:"custom countertop reference",countertopCustomReference:img,backsplash:"",backsplashCustomReference:swatch});
-  assert.equal(r.code,200,r.data?.error);assert.match(r.calls[0].prompt,/3\. Selected drawer-front master/);assert.match(r.calls[0].prompt,/4\. Upper finish swatch/);assert.match(r.calls[0].prompt,/5\. Base finish swatch/);assert.match(r.calls[0].prompt,/6\. Countertop reference/);
-  assert.equal(r.calls[0].files.length,6);assert.match(r.calls[0].prompt,/matte black cabinet pulls/);
+test("catalog and standard share the professionally closed cabinet and mirrored hardware rules",async()=>{
+  for(const [handler,payload] of [[catalog,cat],[standard,{...body,style:"slab"}]]){
+    const r=await invoke(handler,payload);assert.equal(r.code,200,r.data?.error);
+    assert.match(prompt(r),/every existing upper, base, tall and island cabinet door/);
+    assert.match(prompt(r),/cabinet doors and drawers CLOSED/);
+    assert.match(prompt(r),/door or drawer front is missing, fit a new matching closed front in that SAME opening/);
+    assert.match(prompt(r),/preserve standalone decorative shelves and intentional open niches/);
+    assert.match(prompt(r),/left door on its right edge, right door on its left edge/);
+    assert.match(prompt(r),/opposite the hinges/);
+    assert.match(prompt(r),/Wall\/upper cabinet pulls are vertical near the lower opening corner/);
+    assert.match(prompt(r),/base cabinet hinged-door pulls are vertical near the upper opening corner/);
+    assert.match(prompt(r),/drawer pulls horizontally centered/);
+    assert.match(prompt(r),/Remove old hardware and unused screw holes/);
+  }
 });
-test("selected custom swatch takes precedence over old catalog swatch",async()=>{
-  const r=await invoke(catalog,{...cat,color:"custom main color reference",mainCustomColorImage:img});
-  assert.equal(r.code,200,r.data?.error);const cropped=await sharp(Buffer.from(await r.calls[0].files[2].arrayBuffer())).raw().toBuffer();
-  assert.deepEqual([...cropped.subarray(0,3)],[142,165,171]);
+test("legacy catalog clients can use a saved reference, but original wins and old master is not attached",async()=>{
+  const legacy=await invoke(catalog,{...cat,catalogDoorSourceReference:null});
+  assert.equal(legacy.code,200);assert.deepEqual(inputs(legacy),[img,img]);assert.match(legacy.records[0].warnings[0],/Legacy/);
+  const r=await invoke(catalog,{...cat,catalogDrawerReference:img,catalogDrawerSourceReference:swatch});
+  assert.equal(r.code,200);assert.deepEqual(inputs(r),[img,swatch,swatch]);
+  assert.match(prompt(r),/Image 3 is the matching drawer-front design/);
+  assert.equal(r.records[0].referenceImages[1].dataUrl,"");
 });
-test("failed response does not consume preview",async()=>{
-  for(const [handler,payload] of [[standard,body],[catalog,cat]]){const r=await invoke(handler,payload,{empty:true});assert.ok(r.code>=500);assert.equal(r.increments,0);}
+test("legacy raw embeds calling standard endpoint route exact catalog reference through catalog engine",async()=>{
+  const r=await invoke(standard,cat);assert.equal(r.code,200);checkEngine(r);
+  assert.deepEqual(inputs(r),[img,swatch]);assert.equal(r.increments,1);
+  assert.match(prompt(r),/actual manufacturer product/);
 });
-test("registered limits are server-owned; archived accounts cannot generate",async()=>{
-  for(const [handler,payload] of [[standard,body],[catalog,cat]]){for(const options of [{used:20,limit:20},{status:"archived"}]){const r=await invoke(handler,{...payload,monthlyLimit:99999},options);assert.equal(r.code,403);assert.equal(r.calls.length,0);}}
+test("two-tone finish names, hex values, consistent profile, and same-as-main inheritance are preserved",async()=>{
+  const r=await invoke(catalog,cat);assert.equal(r.code,200, r.data?.error);
+  assert.match(prompt(r),/Sage #778372/);assert.match(prompt(r),/Walnut #8a6648/);
+  const same=await invoke(catalog,{...cat,island:"",baseSwatchName:"Walnut",baseSwatchHex:"#8a6648"});
+  assert.match(prompt(same),/Upper cabinets: Sage #778372. Base, tall lower and island cabinets: Sage #778372/);
 });
-
-test("original catalog source takes priority over AI-derived reference",async()=>{
-  const r=await invoke(catalog,{...cat,catalogDoorSourceReference:swatch,catalogDrawerReference:img,catalogDrawerSourceReference:swatch});
-  assert.equal(r.code,200,r.data?.error);
-  assert.match(r.calls[0].prompt,/2\. Selected original catalog door photograph/);
-  assert.match(r.calls[0].prompt,/3\. Selected original catalog drawer photograph/);
-  assert.deepEqual(Buffer.from(await r.calls[0].files[1].arrayBuffer()),png2);
-  assert.deepEqual(Buffer.from(await r.calls[0].files[2].arrayBuffer()),png2);
+test("cached older clients can take selected upper and base color from actual catalog swatches without extra AI call",async()=>{
+  const r=await invoke(catalog,{...cat,upperSwatchHex:"",baseSwatchHex:"",catalogSwatchReference:img,catalogBaseSwatchReference:swatch});
+  assert.equal(r.code,200);checkEngine(r);assert.deepEqual(inputs(r),[img,swatch]);
+  assert.match(prompt(r),/Sage #8ea5ab/);assert.match(prompt(r),/Walnut #aa8b72/);
 });
-test("new sizes preserve input aspect ratio for standard and custom",async()=>{
+test("selected custom finish and surface references have correct explicit roles; unused uploads are excluded",async()=>{
+  const payload={...cat,catalogDrawerSourceReference:img,color:"custom main color reference",mainCustomColorImage:img,island:"custom base cabinet color reference",islandCustomColorImage:swatch,countertop:"custom countertop reference",countertopCustomReference:img,backsplash:"keep existing",backsplashCustomReference:swatch,upperHeight:"extend upper cabinets to ceiling"};
+  const r=await invoke(catalog,payload);assert.equal(r.code,200,r.data?.error);checkEngine(r);
+  assert.deepEqual(inputs(r),[img,swatch,img,img,swatch,img]);
+  assert.match(prompt(r),/Image 3 is the matching drawer-front design/);
+  assert.match(prompt(r),/Image 4 is the upper finish only/);
+  assert.match(prompt(r),/Image 5 is the base and island finish only/);
+  assert.match(prompt(r),/countertops to the material shown in image 6/);
+  assert.match(prompt(r),/Extend only existing upper cabinet boxes/);
+  assert.doesNotMatch(prompt(r),/Change only the backsplash/);
+  const standardRef=await invoke(standard,{...body,color:"custom main color reference",mainCustomColorImage:swatch,countertop:"custom countertop reference",countertopCustomImage:img,backsplash:"keep existing",backsplashCustomImage:swatch});
+  assert.equal(standardRef.code,200);assert.equal(inputs(standardRef).length,4);
+  assert.match(prompt(standardRef),/Image 3 is the upper finish only/);
+  assert.match(prompt(standardRef),/countertops to the material shown in image 4/);
+});
+test("all explicitly selected material references are sent; other selected surfaces can be named",async()=>{
+  const r=await invoke(catalog,{...cat,countertop:"custom countertop reference",countertopCustomReference:img,backsplash:"custom tile backsplash reference",backsplashCustomReference:swatch,flooring:"custom flooring reference",flooringCustomReference:img});
+  assert.equal(r.code,200);assert.equal(inputs(r).length,5);
+  for(const [name,i] of [["countertops",3],["backsplash",4],["flooring",5]])assert.match(prompt(r),new RegExp(name+" to the material shown in image "+i));
+  const r2=await invoke(standard,{...body,countertop:"white quartz",backsplash:"white subway tile",flooring:"oak hardwood"});
+  assert.equal(r2.code,200);assert.match(prompt(r2),/Change only the countertops to white quartz/);assert.match(prompt(r2),/Change only the flooring to oak hardwood/);
+});
+test("missing requested references, invalid photos, and unavailable catalog source fail before billing",async()=>{
+  for(const [handler,payload] of [[catalog,{...cat,catalogDoorReference:null,catalogDoorSourceReference:null}],[catalog,{...cat,countertop:"custom countertop reference"}],[catalog,{...cat,color:"custom main color reference"}],[standard,{...body,island:"custom base cabinet color reference"}],[standard,{...body,image:"not a photo"}]]){
+    const r=await invoke(handler,payload);assert.equal(r.code,400,r.data?.error);assert.equal(r.calls.length,0);assert.equal(r.increments,0);
+  }
+});
+test("both endpoints preserve frame and registered quotas, no retries or allowance on errors",async()=>{
+  for(const [handler,payload] of [[catalog,cat],[standard,body]]){
+    for(const options of [{empty:true},{wrongFrame:true},{responseMode:"duplicate"},{responseMode:"incomplete"},{responseMode:"unavailable"},{responseMode:"network"}]){
+      const r=await invoke(handler,payload,options);assert.ok(r.code>=400);assert.equal(r.calls.length,1);assert.equal(r.increments,0);assert.equal(r.pending,0);
+    }
+    for(const options of [{used:20,limit:20},{status:"archived"}]){
+      const r=await invoke(handler,{...payload,monthlyLimit:100000},options);assert.equal(r.code,403);assert.equal(r.calls.length,0);
+    }
+    const r=await invoke(handler,payload,{used:19,limit:20});assert.equal(r.code,200);assert.equal(r.data.used,20);assert.equal(r.data.limit,20);assert.equal(r.increments,1);
+  }
+});
+test("portrait image requests preserve camera frame aspect ratio",async()=>{
   const portrait=await sharp({create:{width:600,height:800,channels:3,background:"white"}}).png().toBuffer();
-  const image="data:image/png;base64,"+portrait.toString("base64");
   for(const [handler,payload] of [[standard,body],[catalog,cat]]){
-    const r=await invoke(handler,{...payload,image});assert.equal(r.code,200,r.data?.error);
-    const [w,h]=r.calls[0].size.split("x").map(Number);assert.equal(w%16,0);assert.equal(h%16,0);assert.ok(Math.abs(w/h-0.75)<0.02);assert.equal(r.calls[0].model,"gpt-image-2");
+    const r=await invoke(handler,{...payload,image:"data:image/png;base64,"+portrait.toString("base64")});assert.equal(r.code,200);
+    const [w,h]=r.calls[0].request.tools[0].size.split("x").map(Number);
+    assert.ok(Math.abs(w/h-.75)<.02);assert.equal(w%16,0);assert.equal(h%16,0);
   }
 });
-test("wrong output frame rejected before using quota; no extra rendering request",async()=>{
-  for(const [handler,payload] of [[standard,body],[catalog,cat]]){
-    const r=await invoke(handler,payload,{wrongFrame:true});assert.equal(r.code,502);assert.equal(r.increments,0);assert.equal(r.calls.length,1);assert.match(r.data.error,/original photo frame/);
+test("handleless design keeps no hardware",async()=>{
+  const r=await invoke(catalog,{...cat,hardware:"no hardware"});assert.equal(r.code,200);
+  assert.match(prompt(r),/no visible pulls/);assert.doesNotMatch(prompt(r),/Install cabinet hardware like a professional cabinetmaker/);
+});
+test("lead identity is not included in the external image request; inspector metadata is retained",async()=>{
+  const r=await invoke(catalog,{...cat,customerName:"private-customer",customerEmail:"private@example.invalid",customerPhone:"000-000-0000"});
+  assert.equal(r.code,200);assert.doesNotMatch(JSON.stringify(r.calls[0].request),/private-customer|private@example|000-000-0000/);
+  assert.equal(r.records[0].summary.promptMode,"conversational-reference-edit");
+  assert.equal(r.records[0].payload.requestCount,1);assert.equal(r.updates.at(-1).status,"complete");
+  assert.equal(r.updates.at(-1).result.revisedPrompt,"Fixture edited photo");
+});
+test("preflight and method guards work without reserving a quota or calling the image service",async()=>{
+  for(const handler of [catalog,standard]){
+    const options=await invoke(handler,{}, {method:"OPTIONS"});assert.equal(options.code,200);assert.equal(options.calls.length,0);
+    const get=await invoke(handler,{}, {method:"GET"});assert.equal(get.code,405);assert.equal(get.calls.length,0);
   }
 });
-
-test("two-tone raised-panel catalog must use identical hinged-door geometry on every lower and upper door",async()=>{
-  const r=await invoke(catalog,{...cat,style:"sen test 2",catalogDoorName:"sen test 2",catalogDoorConstructionType:"raised",catalogDrawerConstructionType:"slab",catalogDrawerReference:swatch,upperSwatchName:"Sage painted",baseSwatchName:"Walnut stained",island:"walnut",catalogBaseSwatchReference:img});
-  assert.equal(r.code,200,r.data?.error);
-  const c=r.calls[0];assert.match(c.prompt,/ONE DOOR PROFILE, TWO FINISH GROUPS/);
-  assert.match(c.prompt,/BASE \/ LOWER DOOR REPLACEMENT FIRST/);
-  assert.match(c.prompt,/center panel of BOTH base and upper cabinet doors must visibly project forward/);
-  assert.match(c.prompt,/never for the hinged base doors directly below drawers/);
-  assert.match(c.prompt,/Sage painted/);assert.match(c.prompt,/Walnut stained/);
-  assert.match(c.prompt,/Stained wood must retain the same physical panel relief/);
-  assert.equal(r.calls.length,1);
-  assert.deepEqual(Buffer.from(await c.files[1].arrayBuffer()),png);
-});
-test("cabinet material tile excludes outer door borders but retains the center finish",async()=>{
-  const panel=await sharp({create:{width:200,height:200,channels:3,background:"#101010"}}).composite([{input:await sharp({create:{width:120,height:120,channels:3,background:"#a78055"}}).png().toBuffer(),left:40,top:40}]).png().toBuffer();
-  const sample="data:image/png;base64,"+panel.toString("base64");
-  const material=await finishMaterialTile(sample);
-  const pixels=await sharp(Buffer.from(material.split(",")[1],"base64")).raw().toBuffer();
-  assert.ok(pixels.length===256*256*3);
-  for(let i=0;i<pixels.length;i+=3)assert.deepEqual([...pixels.subarray(i,i+3)],[167,128,85]);
-  const r=await invoke(catalog,{...cat,island:"wood",catalogBaseSwatchReference:sample});
-  assert.equal(r.code,200,r.data?.error);
-  const tile=await sharp(Buffer.from(await r.calls[0].files[3].arrayBuffer())).raw().toBuffer();
-  assert.deepEqual(tile,pixels);
-});
-test("standard two-tone refacing also explicitly preserves lower door geometry",async()=>{
-  const r=await invoke(standard,{...body,style:"raised panel cabinet doors",color:"sage green",island:"walnut stained"});
-  assert.equal(r.code,200,r.data?.error);assert.match(r.calls[0].prompt,/ONE identical door profile/);assert.match(r.calls[0].prompt,/BASE DOORS FIRST/);assert.match(r.calls[0].prompt,/even when the lower finish is wood and the upper finish is painted/);
+test("custom lead and showroom pages require original sources, not AI-derived prerequisites",async()=>{
+  for(const page of ["custom-showroom-visualizer-premium-test","custom-lead-visualizer-premium-test"]){
+    const html=await readFile(new URL("../public/"+page+".html",import.meta.url),"utf8");
+    assert.match(html,/renderMode:"conversational-catalog-photo"/);assert.match(html,/catalogDoorSourceReference:catalogDoorSourceImage/);
+    assert.match(html,/catalogSourceData\(doorSource,true\)/);assert.match(html,/body:await fitConversationPayload\(payload\)/);
+    assert.doesNotMatch(html,/This catalog style is missing its AI door reference/);
+    if(page.includes("lead"))assert.match(html,/customerEmail:leadEmail.value/);
+  }
 });

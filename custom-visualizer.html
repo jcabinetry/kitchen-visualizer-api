@@ -906,6 +906,8 @@ const KV_COMPANY = {
       const card = document.createElement("div");
       card.className = "jcr-door-option" + (index === 0 ? " active" : "");
       card.setAttribute("data_value", door.value);
+      if(door.image||door.thumbnail)card.dataset.doorReference=door.image||door.thumbnail;
+      if(door.drawerImage||door.drawerThumbnail)card.dataset.drawerReference=door.drawerImage||door.drawerThumbnail;
       card.innerHTML =
         (index === 0 ? '<div class="jcr-ribbon">Line Option</div>' : '') +
         '<div class="jcr-door-preview"><img src="' + (door.image || "https://primary.jwwb.nl/public/m/q/r/temp-wfofpuxetbifsbcnmmvn/visualizer-shaker-image-high-tttcry.png") + '" alt="' + door.label + '"></div>' +
@@ -1526,6 +1528,78 @@ It should look like the existing doors, drawers, and cabinet faces were professi
     openClientModal();
   });
 
+  async function catalogSourceData(source, preserveOriginal=false,maxSide=1100,quality=0.92) {
+    if (!source || !/^(data:image\/(png|jpe?g|webp);base64,|https:\/\/)/i.test(source)) return "";
+    try {
+      if(preserveOriginal && /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=\r\n]+$/i.test(source) && source.length<10000000) return source;
+      let blob;
+      if (source.startsWith("data:")) {
+        const parts = source.split(",");
+        const raw = atob(parts[1]); const bytes = new Uint8Array(raw.length);
+        for(let i=0;i<raw.length;i++) bytes[i]=raw.charCodeAt(i);
+        blob=new Blob([bytes],{type:parts[0].slice(5,-7)});
+      } else {
+        const response=await fetch(source,{mode:"cors",credentials:"omit",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(8000)});
+        if(!response.ok)return "";
+        blob=await response.blob();
+      }
+      if(!/^image\/(jpe?g|png|webp)$/.test(blob.type)||blob.size>15000000)return "";
+      if(preserveOriginal && blob.size<=7000000)return await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob);});
+      let bitmap,objectURL;
+      try{
+        if(typeof createImageBitmap==="function"){try{bitmap=await createImageBitmap(blob);}catch{}}
+        if(!bitmap){
+          objectURL=URL.createObjectURL(blob);
+          bitmap=await new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=reject;image.src=objectURL;});
+        }
+        const scale=Math.min(1,maxSide/Math.max(bitmap.width,bitmap.height));
+        const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+        canvas.getContext("2d").drawImage(bitmap,0,0,canvas.width,canvas.height);
+        return canvas.toDataURL("image/jpeg",quality);
+      }finally{if(bitmap?.close)bitmap.close();if(objectURL)URL.revokeObjectURL(objectURL);}
+    }catch{return "";}
+  }
+
+  // Keep complete original frames whenever they fit the hosting provider's
+  // request cap. If needed, downsize for transport only; never crop a profile.
+  async function fitConversationPayload(payload){
+    const limit=4_100_000;
+    let serialized=JSON.stringify(payload);
+    if(new Blob([serialized]).size<=limit)return serialized;
+    const fields=[["image",2200],["catalogDoorSourceReference",1800],["catalogDrawerSourceReference",1400],
+      ["mainCustomColorImage",1000],["islandCustomColorImage",1000],["countertopCustomReference",1000],
+      ["backsplashCustomReference",1000],["flooringCustomReference",1000]];
+    for(const factor of [1,.8,.62]){
+      for(const [name,side] of fields){
+        const source=payload[name];
+        if(typeof source!=="string"||source.length<150000)continue;
+        const reduced=await catalogSourceData(source,false,Math.round(side*factor),factor===1?.92:.88);
+        if(reduced&&reduced.length<source.length)payload[name]=reduced;
+      }
+      serialized=JSON.stringify(payload);
+      if(new Blob([serialized]).size<=limit)return serialized;
+    }
+    throw new Error("The selected photos are too large to send together. Use a smaller kitchen photo and try again.");
+  }
+
+  // Sample the middle of the selected finish locally. No finish image is
+  // sent to the model in the two-photo experiment.
+  async function directFinishHex(reference,fallback) {
+    if(/^#[0-9a-f]{6}$/i.test(fallback||""))return fallback;
+    const src=await catalogSourceData(reference,true);
+    if(!src)return "";
+    try{
+      const img=await new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=reject;image.src=src;});
+      const c=document.createElement("canvas");c.width=c.height=32;
+      const ctx=c.getContext("2d");
+      ctx.drawImage(img,img.width*.25,img.height*.25,img.width*.5,img.height*.5,0,0,32,32);
+      const pixels=ctx.getImageData(0,0,32,32).data;
+      let r=0,g=0,b=0,n=0;
+      for(let i=0;i<pixels.length;i+=4){if(pixels[i+3]<220)continue;r+=pixels[i];g+=pixels[i+1];b+=pixels[i+2];n++;}
+      return n?rgbToHex(Math.round(r/n),Math.round(g/n),Math.round(b/n)):"";
+    }catch{return "";}
+  }
+
   button.addEventListener("click", async function() {
     if (!uploadedImageData) {
       status.innerText = "Please upload a kitchen photo first.";
@@ -1551,40 +1625,41 @@ It should look like the existing doors, drawers, and cabinet faces were professi
     startAIProgress();
 
     try {
-      const prompt = buildPrompt();
-      const referenceImages = [];
-      if (uploadedMainCustomColorData) referenceImages.push(uploadedMainCustomColorData);
-      if (uploadedIslandCustomColorData) referenceImages.push(uploadedIslandCustomColorData);
-      if (uploadedCountertopCustomData) referenceImages.push(uploadedCountertopCustomData);
-      if (uploadedBacksplashCustomData) referenceImages.push(uploadedBacksplashCustomData);
-      if (uploadedFlooringCustomData) referenceImages.push(uploadedFlooringCustomData);
-
-      const response = await fetch("https://kitchen-visualizer-api.vercel.app/api/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          image: uploadedImageData,
-          prompt: prompt,
-          style: styleInput.value,
-          color: colorInput.value,
-          island: islandInput.value,
-          upperHeight: upperHeightInput.value,
-          hardware: hardwareInput.value,
-          countertop: countertopInput.value,
-          backsplash: backsplashInput.value,
-          flooring: flooringInput.value,
-          mainCustomColorImage: colorInput.value === "custom main color reference" ? uploadedMainCustomColorData : null,
-          islandCustomColorImage: islandInput.value === "custom base cabinet color reference" ? uploadedIslandCustomColorData : null,
-          companyKey: KV_COMPANY.companyKey,
-          mainCustomReference: uploadedMainCustomColorData || null,
-          islandCustomReference: uploadedIslandCustomColorData || null,
-          mainCustomHex: extractedMainCustomHex || null,
-          islandCustomHex: extractedIslandCustomHex || null,
-          countertopCustomReference: uploadedCountertopCustomData || null,
-          backsplashCustomReference: uploadedBacksplashCustomData || null,
-          flooringCustomReference: uploadedFlooringCustomData || null,
-          referenceImages: referenceImages
-        })
+      const catalog=getCustomCatalog();
+      const manufacturer=getSelectedManufacturer(catalog);
+      const line=getSelectedLine(manufacturer);
+      const active=document.querySelector(".jcr-door-option.active");
+      const doorName=active?.querySelector(".jcr-door-name")?.textContent?.trim()||styleInput.value;
+      const selectedDoor=(line?.doors||[]).find(d=>d.value===styleInput.value||d.label===doorName||d.name===doorName);
+      const rawDoor=active?.dataset.doorReference||selectedDoor?.image||selectedDoor?.thumbnail||"";
+      const rawDrawer=active?.dataset.drawerReference||selectedDoor?.drawerImage||selectedDoor?.drawerThumbnail||"";
+      const [doorSource,drawerSource]=await Promise.all([catalogSourceData(rawDoor,true),catalogSourceData(rawDrawer,true)]);
+      if((selectedDoor||rawDoor)&&!doorSource)throw new Error("The selected catalog door photo could not be read. Re-select the style after the catalog loads.");
+      if(rawDrawer&&!drawerSource)throw new Error("The selected catalog drawer photo could not be read.");
+      const label=select=>select?.options?.[select.selectedIndex]?.textContent?.trim()||select?.value||"";
+      const swatch=select=>{
+        const option=select?.options?.[select.selectedIndex],name=label(select);
+        const f=(line?.finishes||[]).find(f=>f.label===name||f.name===name||f.value===select.value);
+        return option?.dataset.swatch||option?.dataset.image||f?.swatch||f?.image||f?.thumbnail||"";
+      };
+      const upperName=label(colorInput),baseName=islandInput.value?label(islandInput):upperName;
+      const upperHex=await directFinishHex(colorInput.value==="custom main color reference"?uploadedMainCustomColorData:swatch(colorInput),colorInput.value==="custom main color reference"?extractedMainCustomHex:"");
+      const baseHex=islandInput.value?await directFinishHex(islandInput.value==="custom base cabinet color reference"?uploadedIslandCustomColorData:swatch(islandInput),islandInput.value==="custom base cabinet color reference"?extractedIslandCustomHex:""):upperHex;
+      const payload={
+        image:uploadedImageData,style:styleInput.value,color:colorInput.value,island:islandInput.value,
+        upperHeight:upperHeightInput.value,hardware:hardwareInput.value,countertop:countertopInput.value,backsplash:backsplashInput.value,flooring:flooringInput.value,
+        companyKey:KV_COMPANY.companyKey,
+        ...(doorSource?{renderMode:"conversational-catalog-photo",catalogDoorSourceReference:doorSource,catalogDrawerSourceReference:drawerSource||null,catalogDoorName:doorName,manufacturer:label(manufacturerInput),cabinetLine:label(catalogLineInput),upperSwatchName:upperName,baseSwatchName:baseName,upperSwatchHex:upperHex,baseSwatchHex:baseHex}:{}),
+        mainCustomColorImage:colorInput.value==="custom main color reference"?uploadedMainCustomColorData:null,
+        islandCustomColorImage:islandInput.value==="custom base cabinet color reference"?uploadedIslandCustomColorData:null,
+        mainCustomHex:colorInput.value==="custom main color reference"?extractedMainCustomHex:null,
+        islandCustomHex:islandInput.value==="custom base cabinet color reference"?extractedIslandCustomHex:null,
+        countertopCustomReference:countertopInput.value==="custom countertop reference"?uploadedCountertopCustomData:null,
+        backsplashCustomReference:backsplashInput.value==="custom tile backsplash reference"?uploadedBacksplashCustomData:null,
+        flooringCustomReference:flooringInput.value==="custom flooring reference"?uploadedFlooringCustomData:null
+      };
+      const response=await fetch("https://kitchen-visualizer-api.vercel.app/api/generate",{
+        method:"POST",headers:{"Content-Type":"application/json"},body:await fitConversationPayload(payload)
       });
 
       const data = await response.json();
