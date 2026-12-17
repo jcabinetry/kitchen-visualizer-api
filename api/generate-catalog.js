@@ -187,7 +187,7 @@ export default async function handler(req, res) {
     const imageModel = DEFAULT_CATALOG_IMAGE_MODEL;
     const outputSize=await imageEditSize(body.image);
     if(!outputSize)return res.status(400).json({error:"Please upload a valid kitchen photo with an aspect ratio between 1:3 and 3:1."});
-    const activePromptVersion=projected?"v16-local-catalog-photo-projection":direct?"v15-direct-separated-catalog-photo":"v14-consistent-upper-base-profile";
+    const activePromptVersion=projected?"v17-local-photo-projection-composited":direct?"v15-direct-separated-catalog-photo":"v14-consistent-upper-base-profile";
     const upperMaterialRef=photoOnly?null:await finishMaterialTile(mainReference);
     const lowerMaterialRef=photoOnly?null:(baseReference===mainReference?upperMaterialRef:await finishMaterialTile(baseReference));
     if(!photoOnly&&(!upperMaterialRef||!lowerMaterialRef))return res.status(400).json({error:"Could not read the selected cabinet finish. Choose a valid finish sample and try again."});

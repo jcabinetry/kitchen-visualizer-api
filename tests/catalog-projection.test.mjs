@@ -69,3 +69,36 @@ test("locator request needs only one image-generation call and a role for each f
   for(const k of prepared.keys)assert.ok(prompt.includes(k.hex));
   assert.match(prompt,/thin dark reveal between EVERY adjacent front/);
 });
+test("full-face matte repairs muted pinholes and removes chroma spill on warm cabinet edges and hardware",async()=>{
+  const prepared=await prepareCatalogProjection(body,details,"420x320");
+  const k=prepared.keys.map(x=>x.hex);
+  // The generated locator may have antialiased, partly saturated edges even
+  // if the filled regions are recognized. Mix a locator color with wood and
+  // hardware instead of using ideal flat RGB shapes.
+  const mix=(hex,back,a)=>{
+    const rgb=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
+    return "rgb("+rgb.map((x,i)=>Math.round(x*a+back[i]*(1-a))).join(",")+")";
+  };
+  const warm=[85,60,40],core=[34,34,34],halo=mix(k[1],warm,.25),handleHalo=mix(k[1],core,.25);
+  const plate=await svg(420,320,'<rect width="420" height="320" fill="#dedad5"/>'+
+    '<rect x="185" y="130" width="180" height="170" fill="#553c28"/>'+
+    '<rect x="211" y="155" width="128" height="128" fill="'+halo+'"/>'+
+    '<rect x="214" y="158" width="122" height="122" fill="'+k[1]+'"/>'+
+    '<rect x="272" y="216" width="2" height="2" fill="#898583"/>'+
+    '<rect x="310" y="209" width="10" height="36" fill="'+handleHalo+'"/>'+
+    '<rect x="312" y="211" width="6" height="32" fill="#222"/>'+
+    '<rect x="30" y="25" width="115" height="115" fill="'+k[0]+'"/>');
+  const result=await applyCatalogProjection(plate,prepared);
+  const {data,info}=await sharp(result.image).raw().toBuffer({resolveWithObject:true});
+  const pixel=(x,y)=>Array.from(data.subarray((y*info.width+x)*3,(y*info.width+x)*3+3));
+  assert.equal(result.summary.hardwareGroups,1);
+  assert.deepEqual(pixel(315,228),core);
+  // The original catalog surface replaces the pinhole, not just keyed pixels.
+  assert.ok(pixel(272,216).every((v,i)=>Math.abs(v-pixel(269,216)[i])<8));
+  for(const [x,y] of [[212,216],[213,217],[215,156],[310,228],[319,228]]){
+    const [r,g,b]=pixel(x,y);
+    assert.ok(r>=g-5&&g>=b-5,`unexpected colored edge at ${x},${y}: ${r},${g},${b}`);
+  }
+  assert.deepEqual(pixel(192,145),warm); // surrounding frame
+  assert.deepEqual(pixel(10,10),[222,218,213]); // untouched wall
+});

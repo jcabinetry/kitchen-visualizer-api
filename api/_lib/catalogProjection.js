@@ -1,6 +1,7 @@
 import sharp from "sharp";
 import {imageRef,selection} from "./cabinetRendering.js";
 import {prepareCatalogPhotoTemplates} from "./catalogPhotoTemplates.js";
+import {compositeCatalogFace,fitLightingPlane} from "./catalogFaceCompositor.js";
 
 // The AI produces a locator image only. The actual manufacturer front is
 // projected onto each identified face by this deterministic local renderer.
@@ -51,22 +52,26 @@ async function materialRgb(ref,hex,fallback){
   return hexRgb(hex)||fallback;
 }
 async function prepareTexture(input){
-  const raw=await readPixels(input);
-  const {width:w,height:h,channels:c}=raw.info;
+  // Keep the photographed inner profile but discard the narrow outer
+  // photograph border/shadow and reduce JPEG noise before fitting lighting.
+  const original=await readPixels(input);
+  let {width:w,height:h,channels:c}=original.info;
   if(w<12||h<12)throw new Error("The catalog face is too small to project.");
-  const gray=new Float32Array(w*h);let values=[];
+  const mx=Math.min(5,Math.floor(w*.018)),my=Math.min(5,Math.floor(h*.014));
+  const cropped=await sharp(original.data,{raw:{width:w,height:h,channels:c}})
+    .extract({left:mx,top:my,width:w-mx*2,height:h-my*2}).png().toBuffer();
+  const raw=await readPixels(cropped);({width:w,height:h,channels:c}=raw.info);
+  const smooth=await sharp(cropped).blur(.95).raw().toBuffer();
+  const gray=new Float32Array(w*h),smoothGray=new Float32Array(w*h),values=[],lightSamples=[];
   for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i++){
     const p=i*c;gray[i]=luma(raw.data[p],raw.data[p+1],raw.data[p+2]);
-    if(x>w*.25&&x<w*.75&&y>h*.25&&y<h*.75&&(i%7===0))values.push(gray[i]);
+    smoothGray[i]=luma(smooth[p],smooth[p+1],smooth[p+2]);
+    if(x>w*.28&&x<w*.72&&y>h*.28&&y<h*.72&&(i%7===0)){
+      values.push(smoothGray[i]);lightSamples.push([x/(w-1)-.5,y/(h-1)-.5,smoothGray[i]]);
+    }
   }
-  const central=median(values);
-  return {w,h,gray,central};
-}
-function bilinear(tex,u,v){
-  const x=clamp(u,0,1)*(tex.w-1),y=clamp(v,0,1)*(tex.h-1);
-  const x0=Math.floor(x),y0=Math.floor(y),x1=Math.min(x0+1,tex.w-1),y1=Math.min(y0+1,tex.h-1);
-  const dx=x-x0,dy=y-y0,g=tex.gray;
-  return (g[y0*tex.w+x0]*(1-dx)+g[y0*tex.w+x1]*dx)*(1-dy)+(g[y1*tex.w+x0]*(1-dx)+g[y1*tex.w+x1]*dx)*dy;
+  const central=median(values),plane=fitLightingPlane(lightSamples,central,24);
+  return {w,h,gray,smoothGray,central,plane};
 }
 export async function prepareCatalogProjection(body,details,outputSize){
   const [w,h]=outputSize.split("x").map(Number);
@@ -107,8 +112,8 @@ export function locatorPrompt(body,details,prepared){
     "Create a photorealistic intermediate cabinet-refacing image from the uploaded kitchen photo. Preserve its exact dimensions, frame, camera angle, room layout, appliances, cabinet opening count and each original door/drawer location. Keep all unrelated pixels as unchanged as possible.",
     "The individual removable door and drawer faces will be replaced by real manufacturer photographs in software after this step. Do NOT design door panels, molding, frame grooves or profiles. Temporarily color every individual door/drawer face with the assigned saturated locator color below.",
     ...ROLES.map((r,i)=>r+": solid "+prepared.keys[i].name+" ("+prepared.keys[i].hex+")."),
-    "Each locator color fills ONLY the complete flat rectangular front of each individual cabinet door or drawer, all the way to its edges, in correct perspective. Every front must be a distinct connected quadrilateral. Leave a thin dark reveal between EVERY adjacent front, including paired doors and stacked drawers. Never merge two fronts into one colored region. Preserve realistic slight ambient shading on the flat color, but keep its assigned saturated hue unmistakable. Do not add outlines or any labels.",
-    "Leave visible cabinet hinges, knobs, pulls and handles in place over the locator surfaces, uncolored and realistic. Do not color glass panes, exposed shelving, cabinet sides, open interiors, appliances, countertop, walls, or floors with locator colors.",
+    "Each locator color fills ONLY the complete flat rectangular front of each individual cabinet door or drawer, all the way to its edges, in correct perspective. Every front must be a distinct connected quadrilateral. Leave a thin dark reveal between EVERY adjacent front, including paired doors and stacked drawers. Keep these reveals the original natural width and shadow tone, not artificial black outlines. Never merge two fronts into one colored region. Use flat matte locator paint with gentle, smooth ambient shading. The assigned hue must remain unmistakable across the face without speckled or colorful edges. Do not add outlines or any labels.",
+    "Leave visible cabinet hinges, knobs, pulls and handles in place over the locator surfaces, uncolored and realistic. Hardware and surrounding frames must NOT reflect or pick up the temporary saturated colors. Keep realistic neutral metallic highlights and natural contact shadows. Do not color glass panes, exposed shelving, cabinet sides, open interiors, appliances, countertop, walls, or floors with locator colors.",
     "Paint/stain the visible non-front upper cabinet frames, end panels and trim "+safe(details.upperName)+" (RGB "+prepared.upper.join(", ")+"); paint/stain the lower frames, base sides and island panels "+safe(details.baseName)+" (RGB "+prepared.base.join(", ")+"). The locator colors apply only to the fronts and override those finishes temporarily.",
     safe(body.hardware)?"Hardware: "+safe(body.hardware)+".":"",
     /extend.*ceiling/i.test(String(body.upperHeight||""))?"Extend existing upper cabinet boxes to the ceiling; mark their new fronts correctly.":"",
@@ -166,14 +171,6 @@ export function inverseQuad(quad){
   const a=rows.map(r=>r[8]);
   return (x,y)=>{const d=a[6]*x+a[7]*y+1;return [(a[0]*x+a[1]*y+a[2])/d,(a[3]*x+a[4]*y+a[5])/d];};
 }
-function hueStrength(r,g,b,h){
-  if(h===300)return Math.max(0,Math.min(r,b)-g);
-  if(h===180)return Math.max(0,Math.min(g,b)-r);
-  if(h===60)return Math.max(0,Math.min(r,g)-b);
-  if(h===120)return Math.max(0,g-Math.max(r,b));
-  if(h===240)return Math.max(0,b-Math.max(r,g));
-  return Math.max(0,r-Math.max(g,b));
-}
 export async function applyCatalogProjection(plateBytes,prepared){
   const {original,keys,door,drawer,upper,base}=prepared;
   const {width:w,height:h,channels:c}=original.info,n=w*h;
@@ -194,8 +191,9 @@ export async function applyCatalogProjection(plateBytes,prepared){
   }
   if(marked<n*.008||marked>n*.84)throw Error("Automatic cabinet-face detection returned too little or too much of the image.");
   const medByRole=roleLight.map(values=>Math.max(60,median(values)));
-  const seen=new Uint8Array(n),queue=new Int32Array(n),rendered=new Int8Array(n);rendered.fill(-1);
-  const summary={faces:0,upperDoors:0,baseDoors:0,upperDrawers:0,baseDrawers:0,coveredPixels:0,unresolvedPixels:0};
+  const seen=new Uint8Array(n),queue=new Int32Array(n),ownership=new Int32Array(n);ownership.fill(-1);
+  const faces=[];
+  const summary={faces:0,upperDoors:0,baseDoors:0,upperDrawers:0,baseDrawers:0,coveredPixels:0,unresolvedPixels:0,surfacePixels:0,edgePixels:0,hardwareGroups:0};
   const minArea=Math.max(60,Math.floor(n*.00010)),unresolved=[];
   for(let i=0;i<n;i++){
     if(mask[i]<0||seen[i])continue;
@@ -222,22 +220,10 @@ export async function applyCatalogProjection(plateBytes,prepared){
     if(len/area<.70||len/area>1.14){reject();continue;}
     const mapped=inverseQuad(quad);
     if(!mapped){reject();continue;}
-    const med=roleLight[role].length?medByRole[role]:Math.max(60,median(intensity)),texture=role<2?door:drawer,color=role%2===0?upper:base;
-    // Each projected pixel preserves the actual photograph's local relief,
-    // while the chosen finish and intermediate image contribute color/light.
-    for(let j=0;j<len;j++){
-      const q=queue[j],x=q%w,y=(q/w)|0,p=q*3;
-      const [u,v]=mapped(x,y);
-      const light=clamp(Math.max(data[p],data[p+1],data[p+2])/med,.50,1.32);
-      const value=bilinear(texture,u,v);
-      rendered[q]=role;
-      const d=(value-texture.central)/255;
-      const shade=Math.exp(d*2.15);
-      for(let k=0;k<3;k++){
-        const highlight=Math.max(0,d)*24;
-        output[p+k]=Math.round(clamp((color[k]*shade+highlight)*light,0,255));
-      }
-    }
+    const med=roleLight[role].length?medByRole[role]:Math.max(60,median(intensity));
+    const faceId=faces.length,component=queue.slice(0,len);
+    for(let j=0;j<len;j++)ownership[component[j]]=faceId;
+    faces.push({quad,mapped,role,keys,texture:role<2?door:drawer,base:role%2===0?upper:base,roleMedian:med,component,faceId});
     summary.faces++;summary.coveredPixels+=len;
     summary[["upperDoors","baseDoors","upperDrawers","baseDrawers"][role]]++;
   }
@@ -247,27 +233,14 @@ export async function applyCatalogProjection(plateBytes,prepared){
   // Remove only tiny isolated unresolved locator specks using the original
   // corresponding pixel; too many specks cause the entire preview to fail.
   for(const q of unresolved){const p=q*3;output[p]=original.data[p];output[p+1]=original.data[p+1];output[p+2]=original.data[p+2];}
-  // Decontaminate the antialiased fringe around each face. Low-saturation
-  // mixtures at the boundary are not new doors; preserve uncolored hardware.
-  for(let i=0;i<n;i++){
-    if(rendered[i]>=0)continue;
-    const p=i*3,[hue,sat]=hueOf(data[p],data[p+1],data[p+2]);
-    if(sat<.10)continue;
-    const x=i%w,y=(i/w)|0;let near=-1,best=Infinity;
-    for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
-      if(!dx&&!dy||x+dx<0||x+dx>=w||y+dy<0||y+dy>=h)continue;
-      const j=(y+dy)*w+x+dx,role=rendered[j],d2=dx*dx+dy*dy;
-      if(role<0||d2>=best||distance(hue,keys[role].hue)>38)continue;
-      near=j;best=d2;
-    }
-    if(near<0)continue;
-    const role=rendered[near],key=keys[role].hue,q=near*3;
-    const plateStrength=hueStrength(data[p],data[p+1],data[p+2],key);
-    const oldStrength=hueStrength(original.data[p],original.data[p+1],original.data[p+2],key);
-    if(plateStrength-oldStrength<8)continue;
-    const whole=hueStrength(data[q],data[q+1],data[q+2],key);
-    const a=clamp((plateStrength-oldStrength)/Math.max(40,whole-oldStrength),0,1);
-    for(let j=0;j<3;j++)output[p+j]=Math.round(output[q+j]*a+original.data[p+j]*(1-a));
+  // Composite complete faces with subpixel key removal and hardware
+  // recovery. Ownership from all accepted masks prevents neighboring faces
+  // from accidentally overdrawing each other's marked interior.
+  for(const face of faces){
+    const result=compositeCatalogFace({data,output,w,h,ownership,...face});
+    summary.surfacePixels+=result.surfacePixels;
+    summary.edgePixels+=result.edgePixels;
+    summary.hardwareGroups+=result.hardwareGroups;
   }
   const image=await sharp(output,{raw:{width:w,height:h,channels:3}}).png().toBuffer();
   return {image,summary:{...summary,sourceWasSplit:prepared.split,originalDrawer:prepared.hasDrawer}};
