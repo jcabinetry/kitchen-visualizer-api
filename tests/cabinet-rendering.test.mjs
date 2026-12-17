@@ -238,6 +238,12 @@ test("conversation test sends the kitchen and full original catalog image to the
   assert.match(prompt,/preserve standalone decorative shelves and intentional open niches/);
   assert.match(prompt,/Do not add new cabinet boxes or change the kitchen layout/);
   assert.doesNotMatch(prompt,/Keep open shelves open/);
+  assert.match(prompt,/left door on its right edge, right door on its left edge/);
+  assert.match(prompt,/opposite the hinges/);
+  assert.match(prompt,/Wall\/upper cabinet pulls are vertical near the lower opening corner/);
+  assert.match(prompt,/base cabinet hinged-door pulls are vertical near the upper opening corner/);
+  assert.match(prompt,/drawer pulls horizontally centered/);
+  assert.match(prompt,/Remove old hardware and unused screw holes/);
   assert.doesNotMatch(prompt,/locator color|chroma key|Change only the countertops/);
   assert.equal(r.data.projectionSummary,undefined);
 });
@@ -263,4 +269,13 @@ test("conversation test respects account limits and releases quota on every fail
   }
   const noSource=await invoke(catalog,{...cat,renderMode:"conversational-catalog-photo"});
   assert.equal(noSource.code,400);assert.equal(noSource.calls.length,0);
+});
+
+test("handleless conversational selection does not instruct the AI to install handles",async()=>{
+  const r=await invoke(catalog,{...cat,renderMode:"conversational-catalog-photo",catalogDoorSourceReference:swatch,hardware:"no hardware"});
+  assert.equal(r.code,200,r.data?.error);
+  assert.equal(r.calls.length,1);assert.equal(r.increments,1);
+  const prompt=r.calls[0].request.input[0].content[0].text;
+  assert.match(prompt,/clean handleless design with no visible pulls/);
+  assert.doesNotMatch(prompt,/Install cabinet hardware like a professional cabinetmaker/);
 });
