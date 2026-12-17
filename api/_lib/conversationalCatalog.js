@@ -1,0 +1,68 @@
+// Opt-in showroom experiment. A vision-capable mainline model interprets the
+// original photographs and calls the detailed image editor exactly once.
+// No masks, local cabinet overlays, generated geometry masters or paid retries.
+import {selection,imageRef,isCustom} from "./cabinetRendering.js";
+
+export const CONVERSATION_MODEL = "gpt-6.3-astra";
+export const CONVERSATION_IMAGE_MODEL = "gpt-image-2.6-sunburst";
+
+const clean = v => String(v || "").replace(/\s+/g," ").trim().slice(0,200);
+const finish = (name,hex) => [clean(name),/^#[0-9a-f]{6}$/i.test(String(hex||""))?hex:""].filter(Boolean).join(" ") || "the selected finish";
+
+export function buildConversationalCatalogRequest(body,details,size,refs){
+  const images=[];
+  const attach=(role,reference,fileName)=>{
+    if(!imageRef(reference))return null;
+    images.push({role,reference,fileName});
+    return images.length;
+  };
+  attach("Original kitchen photograph",body.image,"kitchen");
+  attach("Original customer-facing catalog door photograph",refs.door,"selected-catalog-door-original");
+  const drawer=attach("Original matching drawer photograph",refs.drawer,"selected-catalog-drawer-original");
+  const customFinishes=[];
+  if(isCustom(body.color)&&refs.upper){
+    const i=attach("Selected custom upper cabinet finish",refs.upper,"upper-finish");
+    if(i)customFinishes.push("Image "+i+" is the upper finish only (color, grain and sheen), not a door design.");
+  }
+  if(isCustom(body.island)&&refs.base&&refs.base!==refs.upper){
+    const i=attach("Selected custom base cabinet finish",refs.base,"base-finish");
+    if(i)customFinishes.push("Image "+i+" is the base and island finish only (color, grain and sheen), not a door design.");
+  }
+  const surfaces=[];
+  for(const [key,label] of [["countertop","countertops"],["backsplash","backsplash"],["flooring","flooring"]]){
+    if(!selection(details[key]))continue;
+    const i=isCustom(body[key])?attach("Selected "+label+" reference",refs[key],key+"-reference"):null;
+    surfaces.push(i?"Change only the "+label+" to the material shown in image "+i+".":"Change only the "+label+" to "+clean(details[key])+".");
+  }
+  const prompt=[
+    "Please edit the kitchen in image 1 using the exact cabinet door design in image 2, as if the kitchen had been professionally refaced with the actual manufacturer product. Produce one natural, photorealistic after photograph.",
+    "Study image 2 itself before editing. Reproduce its actual raised/recessed or flat construction, edge profile, rail and stile proportions, panel outline, decorative details and bevel transitions; do not infer a generic design from the product name. Apply the same physical hinged-door design consistently to every existing upper, base, tall and island cabinet door, including doors beneath drawers. Match the reference at each door's real size and camera perspective.",
+    drawer?"Image "+drawer+" is the matching drawer-front design; use it only on drawers, never on hinged cabinet doors.":"If the door photograph shows both a tall hinged door and a shorter matching drawer sample, use each for its corresponding cabinet front. If no drawer is shown, use a compatible drawer front.",
+    "Upper cabinets: "+finish(details.upperName,details.upperHex)+". Base, tall lower and island cabinets: "+finish(details.baseName,details.baseHex)+". The selected finishes replace the sample's color, not its physical profile.",
+    ...customFinishes,
+    clean(body.hardware)?"Selected hardware: "+clean(body.hardware)+".":"",
+    /extend.*ceiling/i.test(String(body.upperHeight||""))?"Extend only existing upper cabinet boxes to the ceiling within their current footprint.":"",
+    ...surfaces,
+    "Preserve the camera angle, image framing, kitchen layout, original cabinet openings and all unselected surfaces, appliances and objects. Keep open shelves open. Render authentic wood or paint, three-dimensional relief, light falloff, contact shadows, hardware and narrow natural gaps between fronts. Return the finished edited kitchen photograph only, without sample images, labels, collage or overlay."
+  ].filter(Boolean).join("\n");
+  const request={
+    model:CONVERSATION_MODEL,
+    store:false,
+    max_tool_calls:1,
+    parallel_tool_calls:false,
+    tool_choice:{type:"image_generation"},
+    input:[{role:"user",content: [
+      {type:"input_text",text:prompt},
+      ...images.map(x=>({type:"input_image",image_url:x.reference,detail:"high"}))
+    ]}],
+    tools:[{type:"image_generation",model:CONVERSATION_IMAGE_MODEL,action:"edit",size,quality:"high",output_format:"png"}]
+  };
+  return {request,prompt,images};
+}
+
+export function readConversationalCatalogResult(response){
+  const calls=Array.isArray(response?.output)?response.output.filter(x=>x?.type==="image_generation_call"):[];
+  if(calls.length!==1 || calls[0].status!=="completed" || typeof calls[0].result!=="string" || !calls[0].result)
+    return {imageBase64:null,revisedPrompt:"",error:"The AI did not return one completed cabinet preview. No preview was counted."};
+  return {imageBase64:calls[0].result,revisedPrompt:typeof calls[0].revised_prompt==="string"?calls[0].revised_prompt.slice(0,8000):"",error:null};
+}

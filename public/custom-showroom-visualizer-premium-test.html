@@ -2339,22 +2339,24 @@ It should not look like a different kitchen.
   // Opt-in only. Normal showroom URLs retain the existing generator.
   const doorEngine = new URLSearchParams(location.search).get("doorEngine");
   const projectedCatalogTest = doorEngine === "projected";
-  const directCatalogTest = doorEngine === "direct" || projectedCatalogTest;
+  const conversationCatalogTest = doorEngine === "conversation";
+  const directCatalogTest = doorEngine === "direct" || projectedCatalogTest || conversationCatalogTest;
   if (directCatalogTest) {
     const notice=document.createElement("p");
-    notice.textContent=projectedCatalogTest?
+    notice.textContent=conversationCatalogTest?
+      "AI reference edit test: uses the original kitchen and catalog door photos to make a natural photographic preview, with the selected finishes and no overlays.":projectedCatalogTest?
       "Catalog photo projection test: automatically applies the original selected door and drawer images to cabinet faces. Use existing or built-in countertop, backsplash and flooring options for this test.":
       "Direct catalog photo test: uses your kitchen photo and the original selected door photo only. Finish colors are approximated from the chosen swatches; keep custom countertop, backsplash and flooring references off for this test.";
     notice.style.cssText="margin:0 0 12px;color:#475569;font-size:14px;line-height:1.5;text-align:center;";
     button.parentElement.insertBefore(notice,button);
-    button.textContent=projectedCatalogTest?"Generate Catalog Photo Preview":"Generate Direct Door Preview";
+    button.textContent=conversationCatalogTest?"Generate AI Reference Preview":projectedCatalogTest?"Generate Catalog Photo Preview":"Generate Direct Door Preview";
     document.documentElement.classList.add("kv-catalog-photo-test");
     const photoCss=document.createElement("style");photoCss.textContent=".kv-catalog-photo-test .jcr-door-option img{object-fit:contain!important;background:#f7f5f1}";document.head.appendChild(photoCss);
   }
 
   // Use the displayed manufacturer photograph, not just an AI-derived gray master.
   // Convert remote catalog images only in the browser (never server-side URL fetching).
-  async function catalogSourceData(source, preserveOriginal=false) {
+  async function catalogSourceData(source, preserveOriginal=false,maxSide=1100,quality=0.92) {
     if (!source || !/^(data:image\/(png|jpe?g|webp);base64,|https:\/\/)/i.test(source)) return "";
     try {
       if(preserveOriginal && /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=\r\n]+$/i.test(source) && source.length<10000000) return source;
@@ -2378,12 +2380,34 @@ It should not look like a different kitchen.
           objectURL=URL.createObjectURL(blob);
           bitmap=await new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=reject;image.src=objectURL;});
         }
-        const scale=Math.min(1,1100/Math.max(bitmap.width,bitmap.height));
+        const scale=Math.min(1,maxSide/Math.max(bitmap.width,bitmap.height));
         const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
         canvas.getContext("2d").drawImage(bitmap,0,0,canvas.width,canvas.height);
-        return canvas.toDataURL("image/jpeg",0.92);
+        return canvas.toDataURL("image/jpeg",quality);
       }finally{if(bitmap?.close)bitmap.close();if(objectURL)URL.revokeObjectURL(objectURL);}
     }catch{return "";}
+  }
+
+  // Keep complete original frames whenever they fit the hosting provider's
+  // request cap. If needed, downsize for transport only; never crop a profile.
+  async function fitConversationPayload(payload){
+    const limit=4_100_000;
+    let serialized=JSON.stringify(payload);
+    if(new Blob([serialized]).size<=limit)return serialized;
+    const fields=[["image",2200],["catalogDoorSourceReference",1800],["catalogDrawerSourceReference",1400],
+      ["mainCustomColorImage",1000],["islandCustomColorImage",1000],["countertopCustomReference",1000],
+      ["backsplashCustomReference",1000],["flooringCustomReference",1000]];
+    for(const factor of [1,.8,.62]){
+      for(const [name,side] of fields){
+        const source=payload[name];
+        if(typeof source!=="string"||source.length<150000)continue;
+        const reduced=await catalogSourceData(source,false,Math.round(side*factor),factor===1?.92:.88);
+        if(reduced&&reduced.length<source.length)payload[name]=reduced;
+      }
+      serialized=JSON.stringify(payload);
+      if(new Blob([serialized]).size<=limit)return serialized;
+    }
+    throw new Error("The selected photos are too large to send together. Use a smaller kitchen photo and try again.");
   }
 
   // Sample the middle of the selected finish locally. No finish image is
@@ -2493,7 +2517,7 @@ It should not look like a different kitchen.
     const baseSwatchHex = baseInheritsUpper
       ? upperSwatchHex
       : await finishHex(baseReference, baseFinishValue === "custom base cabinet color reference" ? extractedIslandCustomHex : "");
-    if(directCatalogTest && [countertopInput,backsplashInput,flooringInput].some(input=>/^custom.*reference$/i.test(input.value))){
+    if(directCatalogTest && !conversationCatalogTest && [countertopInput,backsplashInput,flooringInput].some(input=>/^custom.*reference$/i.test(input.value))){
       status.innerText="The two-photo test cannot include additional custom surface photos. Select Keep Existing for those surfaces or use the regular visualizer.";
       return;
     }
@@ -2502,8 +2526,8 @@ It should not look like a different kitchen.
     button.style.opacity = "0.75";
     startAIProgress();
 
-    const doorSource=activeDoorSourceImage(),drawerSource=directCatalogTest&&!projectedCatalogTest?"":activeDrawerSourceImage();
-    const [catalogDoorSourceImage,catalogDrawerSourceImage]=await Promise.all([catalogSourceData(doorSource,directCatalogTest),catalogSourceData(drawerSource,projectedCatalogTest)]);
+    const doorSource=activeDoorSourceImage(),drawerSource=directCatalogTest&&!projectedCatalogTest&&!conversationCatalogTest?"":activeDrawerSourceImage();
+    const [catalogDoorSourceImage,catalogDrawerSourceImage]=await Promise.all([catalogSourceData(doorSource,directCatalogTest),catalogSourceData(drawerSource,projectedCatalogTest||conversationCatalogTest)]);
     if((doorSource&&!catalogDoorSourceImage)||(drawerSource&&!catalogDrawerSourceImage)){
       clearInterval(aiTimer);aiPanel.classList.remove("active");button.disabled=false;button.style.opacity="1";
       status.innerText="The original catalog photo could not be read. Re-upload the door or drawer image in Catalog Manager and reload before generating.";
@@ -2511,11 +2535,8 @@ It should not look like a different kitchen.
     }
 
     try {
-      const response = await fetch("/api/generate-catalog", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(directCatalogTest ? {
-          renderMode:projectedCatalogTest?"catalog-photo-projection":"direct-catalog-photo",
+      const payload = directCatalogTest ? {
+          renderMode:conversationCatalogTest?"conversational-catalog-photo":projectedCatalogTest?"catalog-photo-projection":"direct-catalog-photo",
           image:uploadedImageData,
           companyKey:KV_COMPANY.companyKey,
           companyName:KV_COMPANY.companyName,
@@ -2527,6 +2548,14 @@ It should not look like a different kitchen.
             catalogDrawerSourceReference:catalogDrawerSourceImage||null,
             catalogSwatchReference:typeof mainReference==="string"&&mainReference.startsWith("data:image/")&&mainReference.length<2000000?mainReference:null,
             catalogBaseSwatchReference:typeof baseReference==="string"&&baseReference.startsWith("data:image/")&&baseReference.length<2000000?baseReference:null
+          }:{}),
+          ...(conversationCatalogTest?{
+            catalogDrawerSourceReference:catalogDrawerSourceImage||null,
+            mainCustomColorImage:colorInput.value==="custom main color reference"?uploadedMainCustomColorData||null:null,
+            islandCustomColorImage:islandInput.value==="custom base cabinet color reference"?uploadedIslandCustomColorData||null:null,
+            countertopCustomReference:countertopInput.value==="custom countertop reference"?uploadedCountertopCustomData||null:null,
+            backsplashCustomReference:backsplashInput.value==="custom tile backsplash reference"?uploadedBacksplashCustomData||null:null,
+            flooringCustomReference:flooringInput.value==="custom flooring reference"?uploadedFlooringCustomData||null:null
           }:{}),
           upperSwatchName:upperFinishName,
           baseSwatchName:baseFinishName,
@@ -2594,7 +2623,10 @@ It should not look like a different kitchen.
           countertopCustomReference: uploadedCountertopCustomData || null,
           backsplashCustomReference: uploadedBacksplashCustomData || null,
           flooringCustomReference: uploadedFlooringCustomData || null
-        })
+        };
+      const encoded=conversationCatalogTest?await fitConversationPayload(payload):JSON.stringify(payload);
+      const response = await fetch("/api/generate-catalog", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body:encoded
       });
       const data = await response.json();
       if (!response.ok) {
@@ -2636,7 +2668,7 @@ It should not look like a different kitchen.
     } catch (err) {
       clearInterval(aiTimer);
       aiPanel.classList.remove("active");
-      status.innerText = "Connection error.";
+      status.innerText = conversationCatalogTest && err.message?.startsWith("The selected photos")?err.message:"Connection error.";
     }
 
     button.disabled = false;

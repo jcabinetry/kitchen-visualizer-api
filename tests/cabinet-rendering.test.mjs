@@ -14,7 +14,7 @@ const png2=await sharp({create:{width:32,height:32,channels:3,background:"#aa8b7
 const img="data:image/png;base64,"+png.toString("base64"),swatch="data:image/png;base64,"+png2.toString("base64");
 const body={image:img,companyKey:"fixture",monthlyLimit:200,color:"white",island:"",hardware:"matte black cabinet pulls"};
 const cat={...body,catalogDoorName:"Raised panel",catalogDoorReference:img,catalogSwatchReference:swatch,upperSwatchName:"Gray"};
-async function invoke(handler,payload,{empty=false,used=0,limit=200,status="active",wrongFrame=false,locator=false}={}){
+async function invoke(handler,payload,{empty=false,used=0,limit=200,status="active",wrongFrame=false,locator=false,responseMode="complete"}={}){
   const original=globalThis.fetch;let calls=[],increments=0;
   process.env.UPSTASH_REDIS_REST_URL="https://fixture.invalid";
   process.env.UPSTASH_REDIS_REST_TOKEN="fixture";
@@ -34,6 +34,16 @@ async function invoke(handler,payload,{empty=false,used=0,limit=200,status="acti
   };
   globalThis.fetch=async(url,init)=>{
     const u=String(url);
+    if(u==="https://api.openai.com/v1/responses"){
+      const request=JSON.parse(init.body);
+      calls.push({endpoint:u,request});
+      const [w,h]=request.tools[0].size.split("x").map(Number);
+      const edited=wrongFrame?png:await sharp({create:{width:w,height:h,channels:3,background:"#8ea5ab"}}).png().toBuffer();
+      const imageCall={type:"image_generation_call",status:"completed",revised_prompt:"Edited selected door photo",result:edited.toString("base64")};
+      const output=empty?[]:responseMode==="duplicate"?[imageCall,imageCall]:responseMode==="incomplete"?[{...imageCall,status:"incomplete"}]:[imageCall];
+      if(responseMode==="unavailable")return {ok:false,status:404,json:async()=>({error:{message:"Model not available"}})};
+      return {ok:true,json:async()=>({status:"completed",output})};
+    }
     if(u==="https://api.openai.com/v1/images/edits"){
       calls.push({prompt:init.body.get("prompt"),files:init.body.getAll("image[]"),size:init.body.get("size"),model:init.body.get("model")});
       const [w,h]=init.body.get("size").split("x").map(Number);
@@ -196,4 +206,54 @@ test("direct mode automatically separates a combined drawer-and-door reference b
   const images=r.calls[0].files;assert.equal(images.length,2);
   const m=await sharp(Buffer.from(await images[1].arrayBuffer())).metadata();
   assert.equal(m.width,200);assert.ok(m.height>295&&m.height<315);
+});
+
+test("conversation test sends the kitchen and full original catalog image to the newer vision-guided image editor once",async()=>{
+  const combo=await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="410"><rect width="200" height="410" fill="#d6b187"/><rect y="94" width="200" height="8" fill="#523721"/><rect x="24" y="141" width="152" height="229" fill="#96683c"/></svg>')).png().toBuffer();
+  const originalDoor="data:image/png;base64,"+combo.toString("base64");
+  const r=await invoke(catalog,{...cat,renderMode:"conversational-catalog-photo",catalogDoorName:"Sen Ridge",catalogDoorSourceReference:originalDoor,catalogDoorReference:swatch,upperSwatchName:"Sage",upperSwatchHex:"#778372",baseSwatchName:"Walnut",baseSwatchHex:"#8a6648",island:"walnut",countertop:"keep existing",requireProfileDescriptions:true,requireDrawerReference:true});
+  assert.equal(r.code,200,r.data?.error);
+  assert.equal(r.increments,1);assert.equal(r.calls.length,1);
+  assert.equal(r.calls[0].endpoint,"https://api.openai.com/v1/responses");
+  const request=r.calls[0].request;
+  assert.equal(request.model,"gpt-6.3-astra");
+  assert.equal(request.max_tool_calls,1);
+  assert.deepEqual(request.tool_choice,{type:"image_generation"});
+  assert.equal(request.parallel_tool_calls,false);
+  assert.equal(request.store,false);
+  assert.equal(request.tools.length,1);
+  assert.equal(request.tools[0].model,"gpt-image-2.6-sunburst");
+  assert.equal(request.tools[0].action,"edit");
+  assert.equal(request.tools[0].quality,"high");
+  assert.equal(request.tools[0].output_format,"png");
+  const content=request.input[0].content, prompt=content[0].text;
+  assert.deepEqual(content.slice(1),[{type:"input_image",image_url:img,detail:"high"},{type:"input_image",image_url:originalDoor,detail:"high"}]);
+  assert.match(prompt,/upper, base, tall and island cabinet door/);
+  assert.match(prompt,/Sage #778372/);assert.match(prompt,/Walnut #8a6648/);
+  assert.match(prompt,/tall hinged door and a shorter matching drawer sample/);
+  assert.doesNotMatch(prompt,/locator color|chroma key|Change only the countertops/);
+  assert.equal(r.data.projectionSummary,undefined);
+});
+test("conversation test includes only selected additional reference photos with unambiguous roles",async()=>{
+  const r=await invoke(catalog,{...cat,renderMode:"conversational-catalog-photo",catalogDoorSourceReference:swatch,catalogDrawerSourceReference:img,color:"custom main color reference",mainCustomColorImage:img,island:"custom base cabinet color reference",islandCustomColorImage:swatch,countertop:"custom countertop reference",countertopCustomReference:img,backsplash:"keep existing",backsplashCustomReference:swatch});
+  assert.equal(r.code,200,r.data?.error);assert.equal(r.calls.length,1);assert.equal(r.increments,1);
+  const content=r.calls[0].request.input[0].content;
+  assert.deepEqual(content.slice(1).map(x=>x.image_url),[img,swatch,img,img,swatch,img]);
+  assert.match(content[0].text,/Image 3 is the matching drawer-front design/);
+  assert.match(content[0].text,/Image 4 is the upper finish only/);
+  assert.match(content[0].text,/Image 5 is the base and island finish only/);
+  assert.match(content[0].text,/countertops to the material shown in image 6/);
+  assert.doesNotMatch(content[0].text,/Change only the backsplash/);
+});
+test("conversation test respects account limits and releases quota on every failed response without a paid retry",async()=>{
+  const payload={...cat,renderMode:"conversational-catalog-photo",catalogDoorSourceReference:swatch};
+  for(const options of [{empty:true},{wrongFrame:true},{responseMode:"incomplete"},{responseMode:"duplicate"},{responseMode:"unavailable"}]){
+    const r=await invoke(catalog,payload,options);
+    assert.ok(r.code>=400,r.data?.error);assert.equal(r.increments,0);assert.equal(r.calls.length,1);
+  }
+  for(const options of [{used:200,limit:200},{status:"archived"}]){
+    const r=await invoke(catalog,payload,options);assert.equal(r.code,403);assert.equal(r.calls.length,0);assert.equal(r.increments,0);
+  }
+  const noSource=await invoke(catalog,{...cat,renderMode:"conversational-catalog-photo"});
+  assert.equal(noSource.code,400);assert.equal(noSource.calls.length,0);
 });

@@ -2,6 +2,7 @@ import {getGenerationQuota,reserveGeneration,finishGeneration} from "./_lib/gene
 import {applyCatalogInstructions,selection,isCustom,imageRef,imageEditSize,previewFrameMatches,finishMaterialTile,directCatalogInstructions} from "./_lib/cabinetRendering.js";
 import {prepareCatalogPhotoTemplates,toPngData} from "./_lib/catalogPhotoTemplates.js";
 import {prepareCatalogProjection,locatorPrompt,applyCatalogProjection} from "./_lib/catalogProjection.js";
+import {buildConversationalCatalogRequest,readConversationalCatalogResult,CONVERSATION_MODEL,CONVERSATION_IMAGE_MODEL} from "./_lib/conversationalCatalog.js";
 export const config = {
   api: {
     bodyParser: {
@@ -123,7 +124,8 @@ export default async function handler(req, res) {
     const body = req.body || {};
     const projected = body.renderMode === "catalog-photo-projection";
     const direct = body.renderMode === "direct-catalog-photo";
-    const photoOnly=direct||projected;
+    const conversational = body.renderMode === "conversational-catalog-photo";
+    const photoOnly=direct||projected||conversational;
     if (!process.env.OPENAI_API_KEY) return res.status(500).json({ error: "Missing OPENAI_API_KEY." });
     if (!body.image) return res.status(400).json({ error: "Missing kitchen image." });
     if (!imageRef(body.image)) return res.status(400).json({ error: "Invalid kitchen image." });
@@ -153,7 +155,7 @@ export default async function handler(req, res) {
     const requireProfileDescriptions = !photoOnly && body.requireProfileDescriptions === true;
     // Direct mode deliberately has exactly two attachments. A custom surface
     // photograph cannot be represented accurately by a name alone.
-    if(photoOnly && ["countertop","backsplash","flooring"].some(key=>isCustom(body[key]))) {
+    if((direct||projected) && ["countertop","backsplash","flooring"].some(key=>isCustom(body[key]))) {
       return res.status(400).json({error:"The catalog photo test cannot use additional custom surface photos. Keep those surfaces existing or use the regular visualizer."});
     }
     const countertopReference = (!Object.hasOwn(body,"countertop")||isCustom(body.countertop))?imageRef(body.countertopCustomReference||body.countertopCustomImage):null;
@@ -183,11 +185,12 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: "Catalog color swatch image was not sent. Select a catalog color swatch again and generate after the page finishes loading." });
     }
 
-    if(!photoOnly&&isCustom(body.island)&&!imageRef(body.islandCustomColorImage||body.islandCustomReference))return res.status(400).json({error:"Upload the selected custom base finish again."});
-    const imageModel = DEFAULT_CATALOG_IMAGE_MODEL;
+    if(conversational&&isCustom(body.color)&&!mainReference)return res.status(400).json({error:"Upload the selected custom upper finish again."});
+    if((!photoOnly||conversational)&&isCustom(body.island)&&!imageRef(body.islandCustomColorImage||body.islandCustomReference))return res.status(400).json({error:"Upload the selected custom base finish again."});
+    const imageModel = conversational?CONVERSATION_IMAGE_MODEL:DEFAULT_CATALOG_IMAGE_MODEL;
     const outputSize=await imageEditSize(body.image);
     if(!outputSize)return res.status(400).json({error:"Please upload a valid kitchen photo with an aspect ratio between 1:3 and 3:1."});
-    const activePromptVersion=projected?"v17-local-photo-projection-composited":direct?"v15-direct-separated-catalog-photo":"v14-consistent-upper-base-profile";
+    const activePromptVersion=conversational?"v18-conversational-original-photo":projected?"v17-local-photo-projection-composited":direct?"v15-direct-separated-catalog-photo":"v14-consistent-upper-base-profile";
     const upperMaterialRef=photoOnly?null:await finishMaterialTile(mainReference);
     const lowerMaterialRef=photoOnly?null:(baseReference===mainReference?upperMaterialRef:await finishMaterialTile(baseReference));
     if(!photoOnly&&(!upperMaterialRef||!lowerMaterialRef))return res.status(400).json({error:"Could not read the selected cabinet finish. Choose a valid finish sample and try again."});
@@ -204,7 +207,10 @@ export default async function handler(req, res) {
         if(templates.split){sourceWasSplit=true;doorReference=toPngData(templates.door);}
       }catch{return res.status(400).json({error:"Could not read the original catalog door photo."});}
     }
-    const selectedPrompt=projected?locatorPrompt(body,details,projection):direct?directCatalogInstructions(body,details):applyCatalogInstructions(body,{doorSource:!!doorSource,drawerSource:!!drawerSource,drawer:!!drawerReference,upper:!!mainReference,base:!!baseReference&&baseReference!==mainReference,countertop:!!countertopReference,backsplash:!!backsplashReference,flooring:!!flooringReference},details);
+    const conversationalRequest=conversational?buildConversationalCatalogRequest(body,details,outputSize,{
+      door:doorSource,drawer:drawerSource,upper:mainReference,base:baseReference,countertop:countertopReference,backsplash:backsplashReference,flooring:flooringReference
+    }):null;
+    const selectedPrompt=conversational?conversationalRequest.prompt:projected?locatorPrompt(body,details,projection):direct?directCatalogInstructions(body,details):applyCatalogInstructions(body,{doorSource:!!doorSource,drawerSource:!!drawerSource,drawer:!!drawerReference,upper:!!mainReference,base:!!baseReference&&baseReference!==mainReference,countertop:!!countertopReference,backsplash:!!backsplashReference,flooring:!!flooringReference},details);
  
     const form = new FormData();
     const generationId = createGenerationId();
@@ -219,13 +225,19 @@ export default async function handler(req, res) {
       kitchen: false,
       catalogDoor: false,
       catalogDrawer: !drawerReference,
-      upperSwatch: direct,
+      upperSwatch: direct||conversational,
       localCatalogProjection: projected,
       baseSwatch: photoOnly || !baseReference || baseReference === mainReference,
       countertop: photoOnly || !countertopReference,
       backsplash: photoOnly || !backsplashReference,
       flooring: photoOnly || !flooringReference
     };
+    if(conversational){
+      // Record attachment metadata only, never the original image contents.
+      for(const item of conversationalRequest.images)observeImage(item.role,item.reference,item.fileName);
+      attachmentStatus.kitchen=!!body.image;
+      attachmentStatus.catalogDoor=!!doorSource;
+    }else{
     form.append("model", imageModel);
     form.append("prompt", selectedPrompt);
     form.append("size", outputSize);
@@ -252,6 +264,7 @@ export default async function handler(req, res) {
 
     }
 
+    }
     if (!attachmentStatus.kitchen) return res.status(400).json({ error: "Kitchen image could not be attached. Upload the kitchen photo again and retry." });
     if (!projected && !attachmentStatus.catalogDoor) return res.status(400).json({ error: "Catalog door image could not be attached. Select the catalog door again after the page finishes loading." });
     if (drawerReference && !attachmentStatus.catalogDrawer) return res.status(400).json({ error: "Catalog drawer front image could not be attached. Select the catalog door style again after the page finishes loading." });
@@ -263,10 +276,11 @@ export default async function handler(req, res) {
       quality: CATALOG_IMAGE_QUALITY,
       promptVersion: activePromptVersion,
       prompt: selectedPrompt,
-      generationMode: projected?"local-photo-projection":direct?"direct-two-photo":"single-pass",
+      generationMode: conversational?"conversational-reference-edit":projected?"local-photo-projection":direct?"direct-two-photo":"single-pass",
       sourceWasSplit,
       requestCount: 1,
-      passes: [{ stage: projected?"automatic face locator":"combined", prompt: selectedPrompt }],
+      ...(conversational?{mainlineModel:CONVERSATION_MODEL,endpoint:"/v1/responses",maxImageCalls:1}:{}),
+      passes: [{ stage: conversational?"vision-guided image edit":projected?"automatic face locator":"combined", prompt: selectedPrompt }],
       attachmentStatus,
       attachments: attachedImages.map(function(image) {
         return {
@@ -300,7 +314,7 @@ export default async function handler(req, res) {
         drawerProfileDescription: cleanPromptTest ? "" : drawerProfileDescription,
         doorProfileMustAvoid: cleanPromptTest ? "" : doorProfileMustAvoid,
         drawerProfileMustAvoid: cleanPromptTest ? "" : drawerProfileMustAvoid,
-        promptMode: projected ? "local-photo-projection" : direct ? "direct-two-photo" : (cleanPromptTest ? "clean-reference-only" : "catalog-guided"),
+        promptMode: conversational ? "conversational-reference-edit" : projected ? "local-photo-projection" : direct ? "direct-two-photo" : (cleanPromptTest ? "clean-reference-only" : "catalog-guided"),
         requestCount: 1,
         upperFinish: body.upperSwatchName || body.selectedFinishColor || body.color || "",
         baseFinish: body.baseSwatchName || body.selectedBaseFinishColor || body.island || body.upperSwatchName || "",
@@ -316,7 +330,9 @@ export default async function handler(req, res) {
       console.warn("Generation inspector logging skipped.", error?.message || error);
     });
 
-    const openaiResponse = await fetch("https://api.openai.com/v1/images/edits", { method: "POST", headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}` }, body: form });
+    const openaiResponse = conversational
+      ? await fetch("https://api.openai.com/v1/responses", {method:"POST",headers:{Authorization:`Bearer ${process.env.OPENAI_API_KEY}`,"Content-Type":"application/json"},body:JSON.stringify(conversationalRequest.request)})
+      : await fetch("https://api.openai.com/v1/images/edits", { method: "POST", headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}` }, body: form });
     let result = await openaiResponse.json();
     if (!openaiResponse.ok) {
       await updateGenerationRecord(generationId, {
@@ -336,7 +352,12 @@ export default async function handler(req, res) {
       return res.status(openaiResponse.status).json({ error: result?.error?.message || result?.message || "OpenAI image edit failed." });
     }
 
-    let imageBase64 = result?.data?.[0]?.b64_json;
+    const conversationalResult=conversational?readConversationalCatalogResult(result):null;
+    if(conversational && conversationalResult.error){
+      await updateGenerationRecord(generationId,{status:"error",error:{status:502,message:conversationalResult.error}}).catch(()=>{});
+      return res.status(502).json({error:conversationalResult.error});
+    }
+    let imageBase64 = conversational?conversationalResult.imageBase64:result?.data?.[0]?.b64_json;
     let projectionSummary=null;
     const imageUrl = result?.data?.[0]?.url;
     if(imageBase64&&!(await previewFrameMatches(imageBase64,outputSize))){
@@ -365,7 +386,8 @@ export default async function handler(req, res) {
           generationTimeMs: Date.now() - generationStartedAt,
           image: "",
           imageSize: imageSizeLabel(generatedImage),
-          ...(projected?{projectionSummary}:{})
+          ...(projected?{projectionSummary}:{}),
+          ...(conversational?{revisedPrompt:conversationalResult.revisedPrompt}:{} )
         }
       }).catch(function(error) {
         console.warn("Generation inspector result logging skipped.", error?.message || error);
