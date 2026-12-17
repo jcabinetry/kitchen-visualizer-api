@@ -1,5 +1,5 @@
 import {getGenerationQuota,reserveGeneration,finishGeneration} from "./_lib/generationQuota.js";
-import {applyCatalogInstructions,selection,isCustom,imageRef,imageEditSize,previewFrameMatches,finishMaterialTile} from "./_lib/cabinetRendering.js";
+import {applyCatalogInstructions,selection,isCustom,imageRef,imageEditSize,previewFrameMatches,finishMaterialTile,directCatalogInstructions} from "./_lib/cabinetRendering.js";
 export const config = {
   api: {
     bodyParser: {
@@ -119,6 +119,7 @@ export default async function handler(req, res) {
   let reservation=null;
   try {
     const body = req.body || {};
+    const direct = body.renderMode === "direct-catalog-photo";
     if (!process.env.OPENAI_API_KEY) return res.status(500).json({ error: "Missing OPENAI_API_KEY." });
     if (!body.image) return res.status(400).json({ error: "Missing kitchen image." });
     if (!imageRef(body.image)) return res.status(400).json({ error: "Invalid kitchen image." });
@@ -135,17 +136,22 @@ export default async function handler(req, res) {
     const drawerSource=imageRef(body.catalogDrawerSourceReference);
     // The actual selected manufacturer photograph is authoritative. A generated
     // geometry master remains a fallback for older catalog entries.
-    const doorReference=doorSource||imageRef(body.catalogDoorReference);
-    const drawerReference=drawerSource||imageRef(body.catalogDrawerReference);
-    const requireDrawerReference = body.requireDrawerReference === true;
+    const doorReference=direct?doorSource:(doorSource||imageRef(body.catalogDoorReference));
+    const drawerReference=direct?null:(drawerSource||imageRef(body.catalogDrawerReference));
+    const requireDrawerReference = !direct && body.requireDrawerReference === true;
     const doorConstructionType = normalizeConstructionType(body.catalogDoorConstructionType);
     const drawerConstructionType = normalizeConstructionType(body.catalogDrawerConstructionType);
-    const requireConstructionTypes = body.requireConstructionTypes === true;
+    const requireConstructionTypes = !direct && body.requireConstructionTypes === true;
     const doorProfileDescription = String(body.catalogDoorProfileDescription || "").trim();
     const drawerProfileDescription = String(body.catalogDrawerProfileDescription || "").trim();
     const doorProfileMustAvoid = String(body.catalogDoorProfileMustAvoid || "").trim();
     const drawerProfileMustAvoid = String(body.catalogDrawerProfileMustAvoid || "").trim();
-    const requireProfileDescriptions = body.requireProfileDescriptions === true;
+    const requireProfileDescriptions = !direct && body.requireProfileDescriptions === true;
+    // Direct mode deliberately has exactly two attachments. A custom surface
+    // photograph cannot be represented accurately by a name alone.
+    if(direct && ["countertop","backsplash","flooring"].some(key=>isCustom(body[key]))) {
+      return res.status(400).json({error:"The two-photo door test cannot use additional custom surface photos. Keep those surfaces existing or use the regular visualizer."});
+    }
     const countertopReference = (!Object.hasOwn(body,"countertop")||isCustom(body.countertop))?imageRef(body.countertopCustomReference||body.countertopCustomImage):null;
     if(isCustom(body.countertop)&&!countertopReference)return res.status(400).json({error:"Upload the selected countertop reference again."});
     const backsplashReference = (!Object.hasOwn(body,"backsplash")||isCustom(body.backsplash))?imageRef(body.backsplashCustomReference||body.backsplashCustomImage):null;
@@ -154,6 +160,7 @@ export default async function handler(req, res) {
     if(isCustom(body.flooring)&&!flooringReference)return res.status(400).json({error:"Upload the selected flooring reference again."});
 
     if (!doorReference) {
+      if(direct)return res.status(400).json({error:"The original door photo from Catalog Manager is missing. Select a style with an uploaded door photo."});
       return res.status(400).json({ error: "Catalog door image was not sent. Select a catalog door again and generate after the page finishes loading." });
     }
     if (requireDrawerReference && !drawerReference) {
@@ -168,22 +175,22 @@ export default async function handler(req, res) {
     if (!cleanPromptTest && requireProfileDescriptions && (!doorProfileDescription || !drawerProfileDescription || !doorProfileMustAvoid || !drawerProfileMustAvoid || body.profileAnalysisStatus !== "ready")) {
       return res.status(400).json({ error: "This style needs current door and drawer geometry descriptions. Generate them in Catalog Manager, save the catalog, and reload the visualizer." });
     }
-    if (!mainReference) {
+    if (!direct && !mainReference) {
       return res.status(400).json({ error: "Catalog color swatch image was not sent. Select a catalog color swatch again and generate after the page finishes loading." });
     }
 
-    if(isCustom(body.island)&&!imageRef(body.islandCustomColorImage||body.islandCustomReference))return res.status(400).json({error:"Upload the selected custom base finish again."});
+    if(!direct&&isCustom(body.island)&&!imageRef(body.islandCustomColorImage||body.islandCustomReference))return res.status(400).json({error:"Upload the selected custom base finish again."});
     const imageModel = DEFAULT_CATALOG_IMAGE_MODEL;
     const outputSize=await imageEditSize(body.image);
     if(!outputSize)return res.status(400).json({error:"Please upload a valid kitchen photo with an aspect ratio between 1:3 and 3:1."});
-    const activePromptVersion="v14-consistent-upper-base-profile";
-    const upperMaterialRef=await finishMaterialTile(mainReference);
-    const lowerMaterialRef=baseReference===mainReference?upperMaterialRef:await finishMaterialTile(baseReference);
-    if(!upperMaterialRef||!lowerMaterialRef)return res.status(400).json({error:"Could not read the selected cabinet finish. Choose a valid finish sample and try again."});
+    const activePromptVersion=direct?"v15-direct-two-photo-test":"v14-consistent-upper-base-profile";
+    const upperMaterialRef=direct?null:await finishMaterialTile(mainReference);
+    const lowerMaterialRef=direct?null:(baseReference===mainReference?upperMaterialRef:await finishMaterialTile(baseReference));
+    if(!direct&&(!upperMaterialRef||!lowerMaterialRef))return res.status(400).json({error:"Could not read the selected cabinet finish. Choose a valid finish sample and try again."});
     const details=selectedDetails(body);
     if(sameBase){details.baseName=details.upperName;details.baseHex=details.upperHex;}
     for(const key of ["countertop","backsplash","flooring"]){if(Object.hasOwn(body,key))details[key]=selection(body[key]);}
-    const selectedPrompt=applyCatalogInstructions(body,{doorSource:!!doorSource,drawerSource:!!drawerSource,drawer:!!drawerReference,upper:!!mainReference,base:!!baseReference&&baseReference!==mainReference,countertop:!!countertopReference,backsplash:!!backsplashReference,flooring:!!flooringReference},details);
+    const selectedPrompt=direct?directCatalogInstructions(body,details):applyCatalogInstructions(body,{doorSource:!!doorSource,drawerSource:!!drawerSource,drawer:!!drawerReference,upper:!!mainReference,base:!!baseReference&&baseReference!==mainReference,countertop:!!countertopReference,backsplash:!!backsplashReference,flooring:!!flooringReference},details);
  
     const form = new FormData();
     const generationId = createGenerationId();
@@ -198,11 +205,11 @@ export default async function handler(req, res) {
       kitchen: false,
       catalogDoor: false,
       catalogDrawer: !drawerReference,
-      upperSwatch: false,
-      baseSwatch: !baseReference || baseReference === mainReference,
-      countertop: !countertopReference,
-      backsplash: !backsplashReference,
-      flooring: !flooringReference
+      upperSwatch: direct,
+      baseSwatch: direct || !baseReference || baseReference === mainReference,
+      countertop: direct || !countertopReference,
+      backsplash: direct || !backsplashReference,
+      flooring: direct || !flooringReference
     };
     form.append("model", imageModel);
     form.append("prompt", selectedPrompt);
@@ -214,6 +221,7 @@ export default async function handler(req, res) {
     if (attachmentStatus.catalogDoor) observeImage(doorSource?"Original catalog door photograph":"Approved AI cabinet door master", doorReference, "selected-catalog-door-exact-reference");
     if (drawerReference) attachmentStatus.catalogDrawer = appendImage(form, drawerReference, "selected-catalog-drawer-front-reference");
     if (attachmentStatus.catalogDrawer && drawerReference) observeImage(drawerSource?"Original catalog drawer photograph":"Approved AI drawer-front master", drawerReference, "selected-catalog-drawer-front-reference");
+    if(!direct){
     attachmentStatus.upperSwatch = appendImage(form, upperMaterialRef, "selected-upper-swatch-reference");
     if (attachmentStatus.upperSwatch) observeImage("Upper finish material tile", upperMaterialRef, "selected-upper-swatch-reference");
     if (baseReference && baseReference !== mainReference) attachmentStatus.baseSwatch = appendImage(form, lowerMaterialRef, "selected-base-swatch-reference");
@@ -224,6 +232,8 @@ export default async function handler(req, res) {
     if (attachmentStatus.backsplash && backsplashReference) observeImage("Backsplash reference", backsplashReference, "selected-backsplash-reference");
     if (flooringReference) attachmentStatus.flooring = appendImage(form, flooringReference, "selected-flooring-reference");
     if (attachmentStatus.flooring && flooringReference) observeImage("Flooring reference", flooringReference, "selected-flooring-reference");
+
+    }
 
     if (!attachmentStatus.kitchen) return res.status(400).json({ error: "Kitchen image could not be attached. Upload the kitchen photo again and retry." });
     if (!attachmentStatus.catalogDoor) return res.status(400).json({ error: "Catalog door image could not be attached. Select the catalog door again after the page finishes loading." });
@@ -236,7 +246,7 @@ export default async function handler(req, res) {
       quality: CATALOG_IMAGE_QUALITY,
       promptVersion: activePromptVersion,
       prompt: selectedPrompt,
-      generationMode: "single-pass",
+      generationMode: direct?"direct-two-photo":"single-pass",
       requestCount: 1,
       passes: [{ stage: "combined", prompt: selectedPrompt }],
       attachmentStatus,
@@ -272,7 +282,7 @@ export default async function handler(req, res) {
         drawerProfileDescription: cleanPromptTest ? "" : drawerProfileDescription,
         doorProfileMustAvoid: cleanPromptTest ? "" : doorProfileMustAvoid,
         drawerProfileMustAvoid: cleanPromptTest ? "" : drawerProfileMustAvoid,
-        promptMode: cleanPromptTest ? "clean-reference-only" : "catalog-guided",
+        promptMode: direct ? "direct-two-photo" : (cleanPromptTest ? "clean-reference-only" : "catalog-guided"),
         requestCount: 1,
         upperFinish: body.upperSwatchName || body.selectedFinishColor || body.color || "",
         baseFinish: body.baseSwatchName || body.selectedBaseFinishColor || body.island || body.upperSwatchName || "",

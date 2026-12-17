@@ -134,3 +134,34 @@ test("standard two-tone refacing also explicitly preserves lower door geometry",
   const r=await invoke(standard,{...body,style:"raised panel cabinet doors",color:"sage green",island:"walnut stained"});
   assert.equal(r.code,200,r.data?.error);assert.match(r.calls[0].prompt,/ONE identical door profile/);assert.match(r.calls[0].prompt,/BASE DOORS FIRST/);assert.match(r.calls[0].prompt,/even when the lower finish is wood and the upper finish is painted/);
 });
+
+test("direct test sends exactly the original kitchen and uploaded customer-facing door photo",async()=>{
+  const r=await invoke(catalog,{...cat,renderMode:"direct-catalog-photo",catalogDoorName:"Custom one-off profile 427",catalogDoorSourceReference:swatch,catalogDoorReference:img,catalogDrawerSourceReference:img,catalogDrawerReference:img,catalogBaseSwatchReference:img,countertopCustomReference:img,upperSwatchName:"Sage",upperSwatchHex:"#8d947d",baseSwatchName:"Walnut",baseSwatchHex:"#5f432f",island:"walnut",requireDrawerReference:true,requireProfileDescriptions:true,requireConstructionTypes:true});
+  assert.equal(r.code,200,r.data?.error);
+  assert.equal(r.increments,1);
+  assert.equal(r.calls.length,1);
+  const c=r.calls[0];
+  assert.deepEqual(c.files.map(f=>f.name),["kitchen.png","selected-catalog-door-exact-reference.png"]);
+  assert.deepEqual(Buffer.from(await c.files[0].arrayBuffer()),png);
+  assert.deepEqual(Buffer.from(await c.files[1].arrayBuffer()),png2);
+  assert.match(c.prompt,/exact door design shown in the second image/);
+  assert.match(c.prompt,/ALL upper, lower, tall and island doors/);
+  assert.match(c.prompt,/Sage #8d947d/);
+  assert.match(c.prompt,/Walnut #5f432f/);
+  assert.ok(c.prompt.length<1400);
+  assert.doesNotMatch(c.prompt,/raised-panel|generated master|ATTACHMENTS IN ACTUAL ORDER/);
+});
+test("direct mode supports a raw uploaded style without AI master, construction label, drawer or finish image",async()=>{
+  const r=await invoke(catalog,{image:img,companyKey:"fixture",catalogDoorSourceReference:swatch,renderMode:"direct-catalog-photo",color:"white",island:"",upperSwatchHex:"#ffffff"});
+  assert.equal(r.code,200,r.data?.error);assert.equal(r.calls[0].files.length,2);assert.match(r.calls[0].prompt,/Base and island cabinet finish: white #ffffff/);
+});
+test("direct mode rejects missing original source and unsupported custom surface photos before spending credits",async()=>{
+  for(const payload of [{...cat,renderMode:"direct-catalog-photo"},{...cat,renderMode:"direct-catalog-photo",catalogDoorSourceReference:swatch,countertop:"custom countertop reference",countertopCustomReference:img}]){
+    const r=await invoke(catalog,payload);assert.equal(r.code,400);assert.equal(r.calls.length,0);assert.equal(r.increments,0);
+  }
+});
+test("direct mode preserves registered monthly quota, and one failed request does not use an allowance",async()=>{
+  const payload={...cat,renderMode:"direct-catalog-photo",catalogDoorSourceReference:swatch};
+  const r=await invoke(catalog,payload,{used:200,limit:200});assert.equal(r.code,403);assert.equal(r.calls.length,0);
+  const failed=await invoke(catalog,payload,{empty:true});assert.ok(failed.code>=500);assert.equal(failed.calls.length,1);assert.equal(failed.increments,0);
+});

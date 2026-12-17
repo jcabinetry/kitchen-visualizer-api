@@ -119,3 +119,27 @@ ${surface("flooring","flooring")}
 
 LOCKED SCENE: Do not move or add cabinet boxes, openings, doors, drawers, appliances, countertops, walls, windows, sink, decor or lighting. Keep the identical camera, lens, field of view and framing. No added sink, island, appliances, cabinets, walls or windows. Only the selected door and drawer surface geometry, finishes, hardware, optional upper extension and selected surfaces may change. Final check: if viewed as a before/after overlay, permanent landmarks must align at the same image coordinates and the selected door profile must be visible on EVERY lower hinged door as clearly as it is on every upper hinged door. Inspect the doors beneath the drawers, under the sink and beside the range individually. If any lower door looks like a different profile (even if the color is correct), correct its geometry before finalizing.`;
 }
+
+// A deliberately small alternative to the multi-reference catalog prompt.
+// The actual uploaded door photo is the sole design authority; no predefined
+// style vocabulary, generated masters, or separate finish images are needed.
+export function directCatalogInstructions(body, details) {
+  const desc=value=>String(value||"").replace(/\s+/g," ").trim().slice(0,240);
+  const finish=(name,hex)=>{
+    const color=/^#[0-9a-f]{6}$/i.test(String(hex||""))?hex:"";
+    return [desc(name),color].filter(Boolean).join(" ")||"the selected finish";
+  };
+  const upper=finish(details.upperName,details.upperHex);
+  const base=finish(details.baseName,details.baseHex);
+  const surfaceEdits=[["countertop","countertops"],["backsplash","backsplash"],["flooring","flooring"]]
+    .map(([key,label])=>selection(details[key])?label+": "+desc(details[key]):"").filter(Boolean);
+  return [
+    "Edit the first image (the original kitchen photo). Replace every cabinet door with the exact door design shown in the second image. Match its visible shape, panel profile, frame proportions, routed details and bevels as closely as possible. Use this same design on ALL upper, lower, tall and island doors. Do not leave the old lower door style or substitute a generic style.",
+    "Upper cabinet finish: "+upper+". Base and island cabinet finish: "+base+". Use the selected finishes while keeping the door geometry identical. Adapt matching drawer fronts naturally.",
+    "Keep the original kitchen layout, camera angle, framing, cabinet openings, appliances and other objects unchanged.",
+    desc(body.hardware)?"Hardware: "+desc(body.hardware)+".":"",
+    /extend.*ceiling/i.test(String(body.upperHeight||""))?"Extend the existing upper cabinets to the ceiling.":"",
+    surfaceEdits.length?"Other selected changes only: "+surfaceEdits.join("; ")+".":"",
+    "Return a realistic edited photograph of the original kitchen, not a different kitchen."
+  ].filter(Boolean).join("\n");
+}
