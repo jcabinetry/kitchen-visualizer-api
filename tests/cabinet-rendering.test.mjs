@@ -14,7 +14,7 @@ const png2=await sharp({create:{width:32,height:32,channels:3,background:"#aa8b7
 const img="data:image/png;base64,"+png.toString("base64"),swatch="data:image/png;base64,"+png2.toString("base64");
 const body={image:img,companyKey:"fixture",monthlyLimit:200,color:"white",island:"",hardware:"matte black cabinet pulls"};
 const cat={...body,catalogDoorName:"Raised panel",catalogDoorReference:img,catalogSwatchReference:swatch,upperSwatchName:"Gray"};
-async function invoke(handler,payload,{empty=false,used=0,limit=200,status="active",wrongFrame=false}={}){
+async function invoke(handler,payload,{empty=false,used=0,limit=200,status="active",wrongFrame=false,locator=false}={}){
   const original=globalThis.fetch;let calls=[],increments=0;
   process.env.UPSTASH_REDIS_REST_URL="https://fixture.invalid";
   process.env.UPSTASH_REDIS_REST_TOKEN="fixture";
@@ -37,7 +37,12 @@ async function invoke(handler,payload,{empty=false,used=0,limit=200,status="acti
     if(u==="https://api.openai.com/v1/images/edits"){
       calls.push({prompt:init.body.get("prompt"),files:init.body.getAll("image[]"),size:init.body.get("size"),model:init.body.get("model")});
       const [w,h]=init.body.get("size").split("x").map(Number);
-      const edited=wrongFrame?png:await sharp({create:{width:w,height:h,channels:3,background:"#8ea5ab"}}).png().toBuffer();
+      let edited=wrongFrame?png:await sharp({create:{width:w,height:h,channels:3,background:"#8ea5ab"}}).png().toBuffer();
+      if(locator){
+        const keys=[...String(init.body.get("prompt")).matchAll(/solid [a-z ]+ \((#[0-9A-F]{6})\)/g)].map(m=>m[1]);
+        assert.equal(keys.length,4);
+        edited=await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'" viewBox="0 0 1000 1000"><rect width="1000" height="1000" fill="#ddd"/><polygon points="80,70 300,50 300,430 80,420" fill="'+keys[0]+'"/><polygon points="580,560 840,575 840,950 580,930" fill="'+keys[1]+'"/><polygon points="580,470 840,485 840,550 580,535" fill="'+keys[3]+'"/></svg>')).png().toBuffer();
+      }
       return {ok:true,json:async()=>({data:empty?[]:[{b64_json:edited.toString("base64")}]})};
     }
     throw Error("Unexpected third-party request "+u);
@@ -164,4 +169,31 @@ test("direct mode preserves registered monthly quota, and one failed request doe
   const payload={...cat,renderMode:"direct-catalog-photo",catalogDoorSourceReference:swatch};
   const r=await invoke(catalog,payload,{used:200,limit:200});assert.equal(r.code,403);assert.equal(r.calls.length,0);
   const failed=await invoke(catalog,payload,{empty:true});assert.ok(failed.code>=500);assert.equal(failed.calls.length,1);assert.equal(failed.increments,0);
+});
+
+test("projected mode sends only the kitchen to the AI, returns a locally projected preview, and counts once",async()=>{
+  const payload={...cat,renderMode:"catalog-photo-projection",catalogDoorSourceReference:swatch,catalogDrawerSourceReference:img,upperSwatchHex:"#778372",baseSwatchHex:"#8a6648",island:"walnut",catalogBaseSwatchReference:swatch,requireDrawerReference:true,requireConstructionTypes:true,requireProfileDescriptions:true};
+  const r=await invoke(catalog,payload,{locator:true});
+  assert.equal(r.code,200,r.data?.error);
+  assert.equal(r.calls.length,1);
+  assert.equal(r.increments,1);
+  assert.deepEqual(r.calls[0].files.map(f=>f.name),["kitchen.png"]);
+  assert.deepEqual([r.data.projectionSummary.upperDoors,r.data.projectionSummary.baseDoors,r.data.projectionSummary.baseDrawers],[1,1,1]);
+  assert.equal(r.data.projectionSummary.originalDrawer,true);
+});
+test("an unusable automatic locator image is never delivered or counted; no paid retry",async()=>{
+  const payload={...cat,renderMode:"catalog-photo-projection",catalogDoorSourceReference:swatch,upperSwatchHex:"#778372"};
+  const r=await invoke(catalog,payload);
+  assert.equal(r.code,502);
+  assert.equal(r.calls.length,1);
+  assert.equal(r.increments,0);
+  assert.match(r.data.error,/No unfinished preview was shown or counted/);
+});
+test("direct mode automatically separates a combined drawer-and-door reference before attaching it",async()=>{
+  const combo=await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="410"><rect width="200" height="410" fill="#d6b187"/><rect y="94" width="200" height="8" fill="#523721"/><rect x="24" y="141" width="152" height="229" fill="#96683c"/><rect x="31" y="149" width="138" height="213" fill="#d5ae85"/></svg>')).png().toBuffer();
+  const r=await invoke(catalog,{...cat,renderMode:"direct-catalog-photo",catalogDoorSourceReference:"data:image/png;base64,"+combo.toString("base64")});
+  assert.equal(r.code,200,r.data?.error);assert.equal(r.calls.length,1);
+  const images=r.calls[0].files;assert.equal(images.length,2);
+  const m=await sharp(Buffer.from(await images[1].arrayBuffer())).metadata();
+  assert.equal(m.width,200);assert.ok(m.height>295&&m.height<315);
 });

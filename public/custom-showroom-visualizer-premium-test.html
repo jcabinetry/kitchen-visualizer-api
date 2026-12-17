@@ -2337,13 +2337,19 @@ It should not look like a different kitchen.
   }
 
   // Opt-in only. Normal showroom URLs retain the existing generator.
-  const directCatalogTest = new URLSearchParams(location.search).get("doorEngine") === "direct";
+  const doorEngine = new URLSearchParams(location.search).get("doorEngine");
+  const projectedCatalogTest = doorEngine === "projected";
+  const directCatalogTest = doorEngine === "direct" || projectedCatalogTest;
   if (directCatalogTest) {
     const notice=document.createElement("p");
-    notice.textContent="Direct catalog photo test: uses your kitchen photo and the original selected door photo only. Finish colors are approximated from the chosen swatches; keep custom countertop, backsplash and flooring references off for this test.";
+    notice.textContent=projectedCatalogTest?
+      "Catalog photo projection test: automatically applies the original selected door and drawer images to cabinet faces. Use existing or built-in countertop, backsplash and flooring options for this test.":
+      "Direct catalog photo test: uses your kitchen photo and the original selected door photo only. Finish colors are approximated from the chosen swatches; keep custom countertop, backsplash and flooring references off for this test.";
     notice.style.cssText="margin:0 0 12px;color:#475569;font-size:14px;line-height:1.5;text-align:center;";
     button.parentElement.insertBefore(notice,button);
-    button.textContent="Generate Direct Door Preview";
+    button.textContent=projectedCatalogTest?"Generate Catalog Photo Preview":"Generate Direct Door Preview";
+    document.documentElement.classList.add("kv-catalog-photo-test");
+    const photoCss=document.createElement("style");photoCss.textContent=".kv-catalog-photo-test .jcr-door-option img{object-fit:contain!important;background:#f7f5f1}";document.head.appendChild(photoCss);
   }
 
   // Use the displayed manufacturer photograph, not just an AI-derived gray master.
@@ -2496,8 +2502,8 @@ It should not look like a different kitchen.
     button.style.opacity = "0.75";
     startAIProgress();
 
-    const doorSource=activeDoorSourceImage(),drawerSource=directCatalogTest?"":activeDrawerSourceImage();
-    const [catalogDoorSourceImage,catalogDrawerSourceImage]=await Promise.all([catalogSourceData(doorSource,directCatalogTest),catalogSourceData(drawerSource)]);
+    const doorSource=activeDoorSourceImage(),drawerSource=directCatalogTest&&!projectedCatalogTest?"":activeDrawerSourceImage();
+    const [catalogDoorSourceImage,catalogDrawerSourceImage]=await Promise.all([catalogSourceData(doorSource,directCatalogTest),catalogSourceData(drawerSource,projectedCatalogTest)]);
     if((doorSource&&!catalogDoorSourceImage)||(drawerSource&&!catalogDrawerSourceImage)){
       clearInterval(aiTimer);aiPanel.classList.remove("active");button.disabled=false;button.style.opacity="1";
       status.innerText="The original catalog photo could not be read. Re-upload the door or drawer image in Catalog Manager and reload before generating.";
@@ -2509,7 +2515,7 @@ It should not look like a different kitchen.
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(directCatalogTest ? {
-          renderMode:"direct-catalog-photo",
+          renderMode:projectedCatalogTest?"catalog-photo-projection":"direct-catalog-photo",
           image:uploadedImageData,
           companyKey:KV_COMPANY.companyKey,
           companyName:KV_COMPANY.companyName,
@@ -2517,6 +2523,11 @@ It should not look like a different kitchen.
           cabinetLine:cabinetLineName,
           catalogDoorName:doorStyleName,
           catalogDoorSourceReference:catalogDoorSourceImage,
+          ...(projectedCatalogTest?{
+            catalogDrawerSourceReference:catalogDrawerSourceImage||null,
+            catalogSwatchReference:typeof mainReference==="string"&&mainReference.startsWith("data:image/")&&mainReference.length<2000000?mainReference:null,
+            catalogBaseSwatchReference:typeof baseReference==="string"&&baseReference.startsWith("data:image/")&&baseReference.length<2000000?baseReference:null
+          }:{}),
           upperSwatchName:upperFinishName,
           baseSwatchName:baseFinishName,
           upperSwatchHex:upperSwatchHex,
@@ -2618,7 +2629,7 @@ It should not look like a different kitchen.
       updateCompareSlider(50);
       finishAIProgress();
       setTimeout(function(){ successBox.classList.add("active"); }, 650);
-      status.innerText = "Preview generated.";
+      status.innerText = projectedCatalogTest && data.projectionSummary ? "Preview generated. "+data.projectionSummary.faces+" cabinet faces received the original catalog profile." : "Preview generated.";
       updateMonthlyCounterFromServer(data);
       setTimeout(function(){ resultWrap.scrollIntoView({ behavior: "smooth", block: "start" }); }, 800);
 
