@@ -38,7 +38,7 @@ function publicRecord(record){
 }
 
 export default async function handler(req,res){
-  if(setCorsHeaders(req,res)) return;
+  if(setCorsHeaders(req,res,"GET, POST, PUT, DELETE, OPTIONS")) return;
   res.setHeader("Cache-Control","no-store, max-age=0");
 
   try{
