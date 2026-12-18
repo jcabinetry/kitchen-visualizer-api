@@ -244,3 +244,41 @@ test("existing cabinet downloads respect the actual image format",async()=>{
   assert.match(html,/link.download = .*link.href.*"kitchen-preview.jpg":"kitchen-preview.png"/,path);
  }
 });
+
+test("medium JPEG benchmark changes only quality, with high as default and one counted generation",async()=>{
+  for(const [handler,payload] of [[catalog,cat],[standard,{...body,style:"shaker"}]]){
+    const high=await invoke(handler,{...payload,previewTransport:"jpeg-v1",previewQuality:"high-v1"});
+    const medium=await invoke(handler,{...payload,previewTransport:"jpeg-v1",previewQuality:"medium-v1"});
+    assert.equal(high.code,200);assert.equal(medium.code,200);
+    assert.equal(high.calls.length,1);assert.equal(medium.calls.length,1);
+    assert.equal(high.increments,1);assert.equal(medium.increments,1);
+    const fast=structuredClone(medium.calls[0].request);
+    assert.equal(fast.tools[0].quality,"medium");
+    assert.equal(fast.tools[0].output_format,"jpeg");assert.equal(fast.tools[0].output_compression,95);
+    fast.tools[0].quality="high";assert.deepEqual(fast,high.calls[0].request);
+    assert.equal(medium.data.transport.quality,"medium");assert.equal(high.data.transport.quality,"high");
+    if(handler===catalog){assert.equal(medium.records[0].quality,"medium");assert.equal(medium.records[0].payload.quality,"medium");}
+    const normal=await invoke(handler,payload);
+    assert.deepEqual(normal.calls[0].request,high.calls[0].request);
+    const invalid=await invoke(handler,{...payload,previewQuality:"low"});
+    assert.deepEqual(invalid.calls[0].request,high.calls[0].request);
+  }
+});
+test("medium trial retains wrong-frame and quota protections",async()=>{
+  const failed=await invoke(catalog,{...cat,previewQuality:"medium-v1",previewTransport:"jpeg-v1"},{wrongFrame:true});
+  assert.equal(failed.code,502);assert.equal(failed.increments,0);assert.equal(failed.calls.length,1);
+  const blocked=await invoke(catalog,{...cat,previewQuality:"medium-v1",previewTransport:"jpeg-v1"},{used:200});
+  assert.equal(blocked.code,403);assert.equal(blocked.calls.length,0);assert.equal(blocked.increments,0);
+});
+test("quality comparison page defaults to medium JPEG, offers current high JPEG and uses preview backend",async()=>{
+  const html=await readFile(new URL("../public/custom-showroom-atelier-quality-preview.html",import.meta.url),"utf8");
+  assert.match(html,/previewTransport:"jpeg-v1"/);
+  assert.match(html,/previewQuality:document.getElementById\("studio_quality_mode"\)/);
+  assert.match(html,/Medium quality JPEG \(faster\)/);
+  assert.match(html,/High quality JPEG \(current\)/);
+  assert.match(html,/fast.value="medium-v1"/);
+  assert.match(html,/speedMode.append\(fast,normal\)/);
+  assert.match(html,/fetch\("\/api\/generate-catalog"/);
+  assert.match(html,/catalogDoorSourceReference:catalogDoorSourceImage/);
+  assert.match(html,/data.transport.quality/);
+});

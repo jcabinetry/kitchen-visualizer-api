@@ -10,12 +10,15 @@ export const CONVERSATION_IMAGE_MODEL = "gpt-image-2.6-sunburst";
 // to use the previous PNG encoding. All model, prompt and reference settings remain unchanged.
 export const isTransportTest = body => body?.previewTransport==="jpeg-v1" || body?.previewTransport==="png-v1";
 export const isJpegTransportTest = body => body?.previewTransport!=="png-v1";
+// Isolated opt-in preview benchmark. Normal callers retain high quality.
+export const previewQuality = body => body?.previewQuality==="medium-v1"?"medium":"high";
 export function previewTransportResult(body, base64, started, aiStarted, aiFinished, finished=Date.now()){
   const head=Buffer.from(base64.slice(0,24),"base64");
   const mime=head[0]===0xff&&head[1]===0xd8?"image/jpeg":"image/png";
   const image="data:"+mime+";base64,"+base64;
   return {image,...(isTransportTest(body)?{transport:{
     requested:isJpegTransportTest(body)?"JPEG":"PNG",
+    quality:previewQuality(body),
     format:mime==="image/jpeg"?"JPEG":"PNG",
     bytes:Buffer.byteLength(base64,"base64"),
     serverMs:finished-started,
@@ -79,7 +82,7 @@ export function buildConversationalCatalogRequest(body,details,size,refs){
       {type:"input_text",text:prompt},
       ...images.map(x=>({type:"input_image",image_url:x.reference,detail:"high"}))
     ]}],
-    tools:[{type:"image_generation",model:CONVERSATION_IMAGE_MODEL,action:"edit",size,quality:"high",output_format:isJpegTransportTest(body)?"jpeg":"png",...(isJpegTransportTest(body)?{output_compression:95}:{})}]
+    tools:[{type:"image_generation",model:CONVERSATION_IMAGE_MODEL,action:"edit",size,quality:previewQuality(body),output_format:isJpegTransportTest(body)?"jpeg":"png",...(isJpegTransportTest(body)?{output_compression:95}:{})}]
   };
   return {request,prompt,images};
 }
