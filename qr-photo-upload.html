@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Send Photo to Showroom</title>
+<style>
+:root{font-family:Inter,Arial,sans-serif;color:#172033;background:#f5f7fb}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:linear-gradient(180deg,#f8faff,#eef2f7);display:grid;place-items:center;padding:18px}
+.card{width:min(520px,100%);background:#fff;border:1px solid #dce2eb;border-radius:24px;box-shadow:0 24px 70px rgba(23,32,51,.14);padding:24px}
+.eyebrow{font-size:12px;font-weight:900;text-transform:uppercase;letter-spacing:.08em;color:#2563eb}
+h1{margin:8px 0 10px;font-size:28px;line-height:1.1}
+p{color:#657083;line-height:1.5}
+.pick{display:grid;place-items:center;min-height:190px;border:2px dashed #c9d3e2;border-radius:20px;background:#f8fafc;text-align:center;padding:22px;cursor:pointer}
+.pick strong{font-size:20px}
+.pick small{display:block;margin-top:8px;color:#7a8494}
+input[type=file]{position:absolute;left:-9999px}
+.preview{display:none;margin-top:14px;border-radius:18px;overflow:hidden;background:#eef2f7}
+.preview img{display:block;width:100%;max-height:380px;object-fit:contain}
+button{width:100%;min-height:52px;border:0;border-radius:14px;font:inherit;font-weight:900;cursor:pointer;margin-top:14px}
+.primary{background:#2457a6;color:#fff}
+.secondary{background:#edf3ff;color:#2457a6}
+.status{min-height:24px;margin-top:12px;font-size:14px;font-weight:700;color:#657083}
+.success{display:none;text-align:center;padding:28px 10px}
+.success .check{font-size:56px}
+.success h2{margin:8px 0}
+@media(max-width:520px){body{padding:10px}.card{padding:18px;border-radius:18px}h1{font-size:24px}}
+</style>
+</head>
+<body>
+<main class="card">
+  <section id="uploadSection">
+    <div class="eyebrow">KPM Visuals</div>
+    <h1 id="title">Send your photo to the showroom</h1>
+    <p id="copy">Take a photo or choose one from your phone. It will appear on the showroom screen automatically.</p>
+    <label class="pick" for="photo">
+      <div>
+        <div style="font-size:44px">📷</div>
+        <strong>Take or choose a photo</strong>
+        <small>JPG, PNG, WebP, or a phone photo</small>
+      </div>
+    </label>
+    <input id="photo" type="file" accept="image/*" capture="environment">
+    <div id="preview" class="preview"><img id="previewImage" alt="Selected photo"></div>
+    <button id="send" class="primary" type="button" disabled>Send Photo to Showroom</button>
+    <button id="chooseAgain" class="secondary" type="button" style="display:none">Choose a Different Photo</button>
+    <div id="status" class="status"></div>
+  </section>
+  <section id="success" class="success">
+    <div class="check">✓</div>
+    <h2>Photo sent</h2>
+    <p>Your photo is now available on the showroom screen. You can return to the salesperson.</p>
+  </section>
+</main>
+<script>
+(function(){
+  const params=new URLSearchParams(location.search);
+  const session=params.get("session")||"";
+  const app=params.get("app")||"visualizer";
+  const photo=document.getElementById("photo");
+  const send=document.getElementById("send");
+  const chooseAgain=document.getElementById("chooseAgain");
+  const status=document.getElementById("status");
+  const preview=document.getElementById("preview");
+  const previewImage=document.getElementById("previewImage");
+  let prepared="";
+
+  if(app==="floor"){
+    document.getElementById("title").textContent="Send your garage photo to the showroom";
+    document.getElementById("copy").textContent="Take a garage photo or choose one from your phone. It will appear on the floor coating visualizer automatically.";
+  }else if(app==="cabinet"){
+    document.getElementById("title").textContent="Send your kitchen photo to the showroom";
+    document.getElementById("copy").textContent="Take a kitchen photo or choose one from your phone. It will appear on the cabinet visualizer automatically.";
+  }
+
+  if(!session){
+    status.textContent="This upload link is missing its showroom session.";
+    photo.disabled=true;
+    return;
+  }
+
+  function loadImage(file){
+    return new Promise((resolve,reject)=>{
+      const url=URL.createObjectURL(file);
+      const img=new Image();
+      img.onload=()=>{URL.revokeObjectURL(url);resolve(img)};
+      img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error("Could not read this photo."))};
+      img.src=url;
+    });
+  }
+
+  async function compress(file){
+    const img=await loadImage(file);
+    let maxSide=1800;
+    let quality=.86;
+    for(let attempt=0;attempt<5;attempt++){
+      const scale=Math.min(1,maxSide/Math.max(img.naturalWidth,img.naturalHeight));
+      const canvas=document.createElement("canvas");
+      canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
+      canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+      canvas.getContext("2d",{alpha:false}).drawImage(img,0,0,canvas.width,canvas.height);
+      const data=canvas.toDataURL("image/jpeg",quality);
+      if(data.length<3_200_000)return data;
+      maxSide=Math.round(maxSide*.82);
+      quality=Math.max(.68,quality-.05);
+    }
+    throw new Error("This photo is still too large. Try a different photo.");
+  }
+
+  photo.addEventListener("change",async()=>{
+    const file=photo.files&&photo.files[0];
+    if(!file)return;
+    status.textContent="Preparing photo...";
+    send.disabled=true;
+    try{
+      prepared=await compress(file);
+      previewImage.src=prepared;
+      preview.style.display="block";
+      chooseAgain.style.display="block";
+      send.disabled=false;
+      status.textContent="Photo ready to send.";
+    }catch(err){
+      prepared="";
+      status.textContent=err.message||"Could not prepare photo.";
+    }
+  });
+
+  chooseAgain.addEventListener("click",()=>photo.click());
+
+  send.addEventListener("click",async()=>{
+    if(!prepared)return;
+    send.disabled=true;
+    chooseAgain.disabled=true;
+    status.textContent="Sending photo...";
+    try{
+      const response=await fetch("/api/photo-session",{
+        method:"PUT",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({session,image:prepared,fileName:(photo.files&&photo.files[0]?.name)||"phone-photo.jpg"})
+      });
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(data.error||"Could not send photo.");
+      document.getElementById("uploadSection").style.display="none";
+      document.getElementById("success").style.display="block";
+    }catch(err){
+      status.textContent=err.message||"Could not send photo.";
+      send.disabled=false;
+      chooseAgain.disabled=false;
+    }
+  });
+})();
+</script>
+</body>
+</html>
