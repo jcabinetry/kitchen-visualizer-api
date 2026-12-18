@@ -1,4 +1,5 @@
 (function(){
+  const API_BASE="https://kitchen-visualizer-api.vercel.app";
   if(window.__kpmQrPhotoBridgeLoaded)return;
   window.__kpmQrPhotoBridgeLoaded=true;
 
@@ -110,7 +111,7 @@
     dt.items.add(file);
     input.files=dt.files;
     input.dispatchEvent(new Event("change",{bubbles:true}));
-    await fetch("/api/photo-session",{
+    await fetch(API_BASE+"/api/photo-session",{
       method:"DELETE",
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({session:currentSession})
@@ -122,7 +123,7 @@
   async function poll(){
     if(!currentSession)return;
     try{
-      const response=await fetch("/api/photo-session?session="+encodeURIComponent(currentSession),{cache:"no-store"});
+      const response=await fetch(API_BASE+"/api/photo-session?session="+encodeURIComponent(currentSession),{cache:"no-store"});
       const data=await response.json().catch(()=>({}));
       if(response.status===404){
         statusBox.textContent="This QR code expired. Close and create a new one.";
@@ -145,7 +146,7 @@
     currentUrl="";
     if(pollTimer){clearInterval(pollTimer);pollTimer=null;}
     try{
-      const response=await fetch("/api/photo-session",{
+      const response=await fetch(API_BASE+"/api/photo-session",{
         method:"POST",
         headers:{"Content-Type":"application/json"},
         body:JSON.stringify({companyKey,app})
