@@ -6,6 +6,22 @@ import {selection,imageRef,isCustom} from "./cabinetRendering.js";
 export const CONVERSATION_MODEL = "gpt-6.3-astra";
 export const CONVERSATION_IMAGE_MODEL = "gpt-image-2.6-sunburst";
 
+// Preview-only transport experiment. Requests without the exact test selector
+// retain the original PNG configuration. The prompt and all input images stay unchanged.
+export const isTransportTest = body => body?.previewTransport==="jpeg-v1" || body?.previewTransport==="png-v1";
+export const isJpegTransportTest = body => body?.previewTransport==="jpeg-v1";
+export function previewTransportResult(body, base64, started, aiStarted, aiFinished, finished=Date.now()){
+  const head=Buffer.from(base64.slice(0,24),"base64");
+  const mime=head[0]===0xff&&head[1]===0xd8?"image/jpeg":"image/png";
+  const image="data:"+mime+";base64,"+base64;
+  return {image,...(isTransportTest(body)?{transport:{
+    requested:isJpegTransportTest(body)?"JPEG":"PNG",
+    format:mime==="image/jpeg"?"JPEG":"PNG",
+    bytes:Buffer.byteLength(base64,"base64"),
+    serverMs:finished-started,
+    aiMs:aiFinished-aiStarted
+  }}:{})};
+}
 const clean = v => String(v || "").replace(/\s+/g," ").trim().slice(0,200);
 const finish = (name,hex) => [clean(name),/^#[0-9a-f]{6}$/i.test(String(hex||""))?hex:""].filter(Boolean).join(" ") || "the selected finish";
 
@@ -63,7 +79,7 @@ export function buildConversationalCatalogRequest(body,details,size,refs){
       {type:"input_text",text:prompt},
       ...images.map(x=>({type:"input_image",image_url:x.reference,detail:"high"}))
     ]}],
-    tools:[{type:"image_generation",model:CONVERSATION_IMAGE_MODEL,action:"edit",size,quality:"high",output_format:"png"}]
+    tools:[{type:"image_generation",model:CONVERSATION_IMAGE_MODEL,action:"edit",size,quality:"high",output_format:isJpegTransportTest(body)?"jpeg":"png",...(isJpegTransportTest(body)?{output_compression:95}:{})}]
   };
   return {request,prompt,images};
 }
