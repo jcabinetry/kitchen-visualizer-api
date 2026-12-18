@@ -1,6 +1,6 @@
 import {getGenerationQuota,reserveGeneration,finishGeneration} from "./_lib/generationQuota.js";
 import sharp from "sharp";
-import {buildConversationalCatalogRequest,readConversationalCatalogResult,CONVERSATION_MODEL,CONVERSATION_IMAGE_MODEL} from "./_lib/conversationalCatalog.js";
+import {buildConversationalCatalogRequest,readConversationalCatalogResult,previewTransportResult,CONVERSATION_MODEL,CONVERSATION_IMAGE_MODEL} from "./_lib/conversationalCatalog.js";
 import {selection,isCustom,imageRef,imageEditSize,previewFrameMatches,finishMaterialTile} from "./_lib/cabinetRendering.js";
 export const config = {
   api: {
@@ -131,6 +131,7 @@ export default async function handler(req,res){
   if(req.method!=="POST")return res.status(405).json({error:"Method not allowed"});
   let reservation=null;
   try{
+    const requestStarted=Date.now();
     const body=req.body||{};
     if(!process.env.OPENAI_API_KEY)return res.status(500).json({error:"Missing OPENAI_API_KEY."});
     if(!imageRef(body.image))return res.status(400).json({error:"Upload a valid kitchen photo."});
@@ -172,8 +173,10 @@ export default async function handler(req,res){
       payload:{model:DEFAULT_CATALOG_IMAGE_MODEL,mainlineModel:CONVERSATION_MODEL,endpoint:"/v1/responses",size,quality:CATALOG_IMAGE_QUALITY,promptVersion:version,prompt,generationMode:"conversational-reference-edit",requestCount:1,maxImageCalls:1,passes:[{stage:"vision-guided image edit",prompt}],attachmentStatus,attachments:attachedImages},
       referenceImages:attachedImages,warnings:originalDoor?[]:["Legacy saved door reference used; original photo was not supplied by this client."]
     }).catch(error=>console.warn("Generation inspector logging skipped.",error?.message||error));
+    const aiStarted=Date.now();
     const response=await fetch("https://api.openai.com/v1/responses",{method:"POST",headers:{Authorization:`Bearer ${process.env.OPENAI_API_KEY}`,"Content-Type":"application/json"},body:JSON.stringify(request)});
     const result=await response.json();
+    const aiFinished=Date.now();
     if(!response.ok){
       const message=result?.error?.message||result?.message||"OpenAI image edit failed.";
       await updateGenerationRecord(generationId,{status:"error",error:{status:response.status,message}}).catch(()=>{});
@@ -187,9 +190,10 @@ export default async function handler(req,res){
     }
     const used=await finishGeneration(reservation,true);
     reservation=null;
-    const image="data:image/png;base64,"+edited.imageBase64;
-    await updateGenerationRecord(generationId,{status:"complete",result:{generationTimeMs:Date.now()-started,image:"",imageSize:imageSizeLabel(image),revisedPrompt:edited.revisedPrompt}}).catch(()=>{});
-    return res.status(200).json({image,used,limit:quota.limit});
+    const output=previewTransportResult(body,edited.imageBase64,requestStarted,aiStarted,aiFinished);
+    const image=output.image;
+    await updateGenerationRecord(generationId,{status:"complete",result:{generationTimeMs:Date.now()-started,image:"",imageSize:imageSizeLabel(image),revisedPrompt:edited.revisedPrompt,...(output.transport?{transport:output.transport}:{})}}).catch(()=>{});
+    return res.status(200).json({...output,used,limit:quota.limit});
   }catch(error){
     return res.status(500).json({error:"Could not generate preview. Please try again."});
   }finally{

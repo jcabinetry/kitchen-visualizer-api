@@ -35,7 +35,8 @@ async function invoke(handler,payload,{empty=false,used=0,limit=200,status="acti
     assert.equal(u,"https://api.openai.com/v1/responses");
     const request=JSON.parse(init.body);calls.push({endpoint:u,request});
     const [w,h]=request.tools[0].size.split("x").map(Number);
-    const edited=wrongFrame?png:await sharp({create:{width:w,height:h,channels:3,background:"#8ea5ab"}}).png().toBuffer();
+    const mockImage=sharp({create:{width:w,height:h,channels:3,background:"#8ea5ab"}});
+    const edited=wrongFrame?png:await (request.tools[0].output_format==="jpeg"&&responseMode!=="pngFallback"?mockImage.jpeg({quality:95}):mockImage.png()).toBuffer();
     const imageCall={type:"image_generation_call",status:"completed",revised_prompt:"Fixture edited photo",result:edited.toString("base64")};
     if(responseMode==="unavailable")return {ok:false,status:404,json:async()=>({error:{message:"Model not available"}})};
     if(responseMode==="network")throw new Error("network fixture");
@@ -54,7 +55,7 @@ function checkEngine(r){
   assert.equal(req.max_tool_calls,1);assert.equal(req.store,false);assert.equal(req.parallel_tool_calls,false);
   assert.deepEqual(req.tool_choice,{type:"image_generation"});
   assert.equal(req.tools.length,1);assert.equal(req.tools[0].model,"gpt-image-2.6-sunburst");
-  assert.equal(req.tools[0].quality,"high");assert.equal(req.tools[0].action,"edit");assert.equal(req.tools[0].output_format,"png");
+  assert.equal(req.tools[0].quality,"high");assert.equal(req.tools[0].action,"edit");assert.equal(req.tools[0].output_format,"jpeg");assert.equal(req.tools[0].output_compression,95);
   assert.ok(contents(r).slice(1).every(x=>x.detail==="high"));
 }
 test("standard built-in profiles remain distinct and use the new rendering engine once",async()=>{
@@ -195,4 +196,51 @@ test("custom lead and showroom pages require original sources, not AI-derived pr
     assert.doesNotMatch(html,/This catalog style is missing its AI door reference/);
     if(page.includes("lead"))assert.match(html,/customerEmail:leadEmail.value/);
   }
+});
+
+test("JPEG trial alters only output encoding; preserves exact prompt, references, model, quality, frame and one paid call",async()=>{
+  for(const [handler,payload] of [[catalog,cat],[standard,{...body,style:"shaker"}]]){
+    const pngTrial=await invoke(handler,{...payload,previewTransport:"png-v1"});
+    const jpegTrial=await invoke(handler,{...payload,previewTransport:"jpeg-v1"});
+    assert.equal(pngTrial.code,200);assert.equal(jpegTrial.code,200);
+    assert.equal(pngTrial.increments,1);assert.equal(jpegTrial.increments,1);
+    assert.equal(pngTrial.calls.length,1);assert.equal(jpegTrial.calls.length,1);
+    const normal=structuredClone(pngTrial.calls[0].request),speed=structuredClone(jpegTrial.calls[0].request);
+    assert.equal(speed.tools[0].output_format,"jpeg");assert.equal(speed.tools[0].output_compression,95);
+    delete speed.tools[0].output_compression;speed.tools[0].output_format="png";
+    assert.deepEqual(speed,normal);
+    assert.match(jpegTrial.data.image,/^data:image\/jpeg;base64,/);
+    const image=await sharp(Buffer.from(jpegTrial.data.image.split(",")[1],"base64")).metadata();
+    assert.equal(image.format,"jpeg");
+    assert.equal(jpegTrial.data.transport.format,"JPEG");assert.equal(jpegTrial.data.transport.requested,"JPEG");
+    assert.ok(jpegTrial.data.transport.bytes>0);assert.ok(jpegTrial.data.transport.aiMs>=0);
+    assert.match(pngTrial.data.image,/^data:image\/png;base64,/);
+    assert.equal(pngTrial.data.transport.format,"PNG");
+    const unchanged=await invoke(handler,payload);
+    assert.equal(unchanged.data.transport,undefined);
+    assert.deepEqual(unchanged.calls[0].request,jpegTrial.calls[0].request);
+    assert.match(unchanged.data.image,/^data:image\/jpeg;base64,/);
+    assert.equal(unchanged.increments,1);
+  }
+});
+test("JPEG trial still rejects wrong frames and preserves quota; labels returned PNG correctly",async()=>{
+  const failed=await invoke(catalog,{...cat,previewTransport:"jpeg-v1"},{wrongFrame:true});
+  assert.equal(failed.code,502);assert.equal(failed.increments,0);assert.equal(failed.calls.length,1);
+  const fallback=await invoke(catalog,{...cat,previewTransport:"jpeg-v1"},{responseMode:"pngFallback"});
+  assert.equal(fallback.code,200);assert.match(fallback.data.image,/^data:image\/png;base64,/);
+  assert.equal(fallback.data.transport.requested,"JPEG");assert.equal(fallback.data.transport.format,"PNG");
+});
+test("production Atelier page defaults to JPEG, removes experiment controls and sets the correct download extension",async()=>{
+ const html=await readFile(new URL("../public/custom-showroom-atelier.html",import.meta.url),"utf8");
+ assert.match(html,/previewTransport:"jpeg-v1"/);
+ assert.doesNotMatch(html,/studio_transport_mode|Output format \(speed test\)/);
+ assert.match(html,/kitchen-preview.jpg/);assert.match(html,/catalogDoorSourceReference:catalogDoorSourceImage/);
+ assert.match(html,/body:await fitConversationPayload\(payload\)/);
+});
+
+test("existing cabinet downloads respect the actual image format",async()=>{
+ for(const path of ['custom-visualizer.html', 'public/lead-visualizer.html', 'public/custom-visualizer-direct-test.html', 'public/showroom-visualizer.html', 'public/custom-lead-visualizer-premium-test.html', 'public/showroom-visualizer-v2.html', 'public/lead-visualizer-premium-test.html', 'public/showroom-visualizer-premium-test.html', 'public/custom-showroom-visualizer-premium-test.html']){
+  const html=await readFile(new URL("../"+path,import.meta.url),"utf8");
+  assert.match(html,/link.download = .*link.href.*"kitchen-preview.jpg":"kitchen-preview.png"/,path);
+ }
 });

@@ -1512,7 +1512,7 @@ function closeClientModal() {
   downloadBtn.addEventListener("click", function() {
     const link = document.createElement("a");
     link.href = beforeImg.src;
-    link.download = "kitchen-preview.png";
+    link.download = /^data:image\/jpe?g[;,]/i.test(link.href)?"kitchen-preview.jpg":"kitchen-preview.png";
     link.click();
   });
 
