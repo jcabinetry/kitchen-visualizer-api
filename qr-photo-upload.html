@@ -55,6 +55,7 @@ button{width:100%;min-height:52px;border:0;border-radius:14px;font:inherit;font-
 </main>
 <script>
 (function(){
+  const API_BASE="https://kitchen-visualizer-api.vercel.app";
   const params=new URLSearchParams(location.search);
   const session=params.get("session")||"";
   const app=params.get("app")||"visualizer";
@@ -134,7 +135,7 @@ button{width:100%;min-height:52px;border:0;border-radius:14px;font:inherit;font-
     chooseAgain.disabled=true;
     status.textContent="Sending photo...";
     try{
-      const response=await fetch("/api/photo-session",{
+      const response=await fetch(API_BASE+"/api/photo-session",{
         method:"PUT",
         headers:{"Content-Type":"application/json"},
         body:JSON.stringify({session,image:prepared,fileName:(photo.files&&photo.files[0]?.name)||"phone-photo.jpg"})
