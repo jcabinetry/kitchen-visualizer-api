@@ -1,3 +1,4 @@
+import { DEMO_CATALOG_ID, withDemoCatalogSelection } from "./_lib/kpmDemoCatalog.js";
 import { setCorsHeaders } from "./_lib/cors.js";
 import { cleanCompanyKey, getCustomer } from "./_lib/customerStore.js";
 
@@ -38,7 +39,7 @@ function publicCompany(customer) {
     accentColor,
     backgroundColor,
     cardColor,
-    catalogSelections: Array.isArray(customer.catalogSelections) ? customer.catalogSelections : [],
+    catalogSelections: withDemoCatalogSelection(customer,DEMO_CATALOG_ID),
     selectedCatalogs: Array.isArray(customer.selectedCatalogs) ? customer.selectedCatalogs : [],
     branding: {
       logoUrl,
