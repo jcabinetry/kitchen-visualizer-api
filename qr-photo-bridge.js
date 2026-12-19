@@ -8,7 +8,7 @@
 
   const app=input.id==="fcv-photo"?"floor":"cabinet";
   const params=new URLSearchParams(location.search);
-  const companyKey=params.get("companyKey")||params.get("company")||"public";
+  const companyKey=params.get("companyKey")||params.get("company")||window.DEMO_COMPANY_KEY||document.documentElement.dataset.companyKey||"public";
   const hostCard=input.closest(".jcr-card,.fcv-card")||input.parentElement;
   if(!hostCard)return;
 
