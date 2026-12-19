@@ -2,11 +2,7 @@ function safeCompanyScript(company) {
   return "const KV_COMPANY = " + JSON.stringify(company).replace(/<\//g, "<\\/") + ";";
 }
 
-function demoSourceUrl(demoType) {
-  if (demoType === "lead") return "lead-visualizer.html";
-  if (demoType === "showroom") return "showroom-visualizer.html";
-  return "https://raw.githubusercontent.com/jcabinetry/kitchen-visualizer-api/main/custom-visualizer.html?ts=" + Date.now();
-}
+function demoSourceUrl(){ return "custom-visualizer.html?ts=" + Date.now(); }
 
 function selectedCompanyKey() {
   const root = document.documentElement;
@@ -37,9 +33,15 @@ async function loadDemoVisualizer(demoType, expiresAt) {
   if (!response.ok) throw new Error("Could not load demo visualizer.");
 
   let html = await response.text();
+  const key = selectedCompanyKey();
+  window.DEMO_COMPANY_KEY = key;
   html = html.replace(
     /const urlParams = new URLSearchParams\(window\.location\.search\);[\s\S]*?const KV_COMPANY = \{[\s\S]*?\};/,
-    safeCompanyScript({ companyKey: selectedCompanyKey(), demoType })
+    safeCompanyScript({ companyKey: key, demoType })
+  );
+  html = html.replace(
+    /companyKey=q\.get\('companyKey'\)\|\|''/,
+    "companyKey=" + JSON.stringify(key)
   );
 
   if (demoType === "custom") {
