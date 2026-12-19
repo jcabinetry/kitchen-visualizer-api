@@ -1,7 +1,7 @@
 import { setCorsHeaders } from "../_lib/cors.js";
 import { getDemoPin, isValidDemoType, normalizeDemoType } from "../_lib/demoPinStore.js";
 
-import { issueDemoAccess } from "../_lib/demoAccess.js";
+import { issueDemoAccess, isDemoProductAllowed } from "../_lib/demoAccess.js";
 import { getRedis } from "../_lib/redisClient.js";
 
 function setNoStore(res) {
@@ -42,7 +42,7 @@ export default async function handler(req, res) {
       return res.status(403).json({ valid: false, error: "PIN not found or expired." });
     }
 
-    if (demoPin.demoType !== "all" && demoPin.demoType !== demoType) {
+    if (!isDemoProductAllowed(demoPin) || (demoPin.demoType !== "all" && demoPin.demoType !== demoType)) {
       return res.status(403).json({ valid: false, error: "This PIN is for a different demo." });
     }
 

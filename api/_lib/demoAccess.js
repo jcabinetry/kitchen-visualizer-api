@@ -4,6 +4,9 @@ import { getDemoPin } from "./demoPinStore.js";
 
 export const DEMO_ACCESS_PREFIX="kpm-demo-";
 export const DEFAULT_DEMO_PREVIEW_LIMIT=10;
+export const DEMO_PRODUCT="cabinet";
+// Legacy PINs retain their original behavior. New PINs are explicitly product-scoped.
+export function isDemoProductAllowed(record){return !!record&&(record.productId===undefined||record.productId===DEMO_PRODUCT);}
 const storageKey=key=>"visualizer:demo-access:"+key;
 function secret(){
   const value=process.env.KPM_DEMO_SIGNING_SECRET||process.env.ADMIN_API_TOKEN||process.env.ADMIN_TOKEN;
@@ -12,7 +15,7 @@ function secret(){
 }
 function expiry(record){return Date.parse(record?.expiresAt);}
 function allowed(record,now){
-  return record?.status==="active"&&Number.isFinite(expiry(record))&&expiry(record)>now&&typeof record.createdAt==="string"&&Number.isFinite(Date.parse(record.createdAt));
+  return isDemoProductAllowed(record)&&record?.status==="active"&&Number.isFinite(expiry(record))&&expiry(record)>now&&typeof record.createdAt==="string"&&Number.isFinite(Date.parse(record.createdAt));
 }
 function limitOf(record){
   const value=record?.previewLimit??DEFAULT_DEMO_PREVIEW_LIMIT;

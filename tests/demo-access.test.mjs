@@ -20,3 +20,5 @@ test("default is ten previews; invalid allowances are rejected",async()=>{
  const rec={...record,previewLimit:undefined};const key=await issue(rec);assert.equal((await resolve(key,rec)).monthlyLimit,10);
  await assert.rejects(()=>issue({...record,previewLimit:0}));await assert.rejects(()=>issue({...record,previewLimit:101}));
 });
+
+test("new demo PINs and issued keys cannot cross products",async()=>{const local={...record,productId:"cabinet"},wrong={...record,productId:"floor"};const key=await issue(local);assert.equal((await resolve(key,local)).monthlyLimit,5);await assert.rejects(()=>issue(wrong));assert.equal(await resolve(key,wrong),null);assert.equal(await resolve(key,{...record,productId:"unexpected"}),null);});

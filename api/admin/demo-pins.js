@@ -1,3 +1,4 @@
+import { DEMO_PRODUCT } from "../_lib/demoAccess.js";
 import { requireAdmin } from "../_lib/adminAuth.js";
 import { setCorsHeaders } from "../_lib/cors.js";
 import {
@@ -35,6 +36,7 @@ export default async function handler(req, res) {
       const durationHours = normalizeDurationHours(req.body?.durationHours);
       const companyName = cleanCompanyName(req.body?.companyName);
       const previewLimit=Number(req.body?.previewLimit??10);
+      if(req.body?.productId!==undefined&&req.body.productId!==DEMO_PRODUCT)return res.status(400).json({error:"Select the correct product demo service."});
       if(!Number.isSafeInteger(previewLimit)||previewLimit<1||previewLimit>100)return res.status(400).json({error:"Choose a demo preview limit from 1 to 100."});
 
       if (!isValidDurationHours(durationHours)) {
@@ -45,6 +47,7 @@ export default async function handler(req, res) {
       const expiresAt = new Date(createdAt.getTime() + durationHours * 60 * 60 * 1000);
       const demoPin = await allocateDemoPin({
         demoType: "all",
+        productId: DEMO_PRODUCT,
         companyName,
         previewLimit,
         createdAt: createdAt.toISOString(),
