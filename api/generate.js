@@ -19,7 +19,7 @@ export default async function handler(req,res){
   let reservation=null;
   try{
     if(!process.env.OPENAI_API_KEY)return res.status(500).json({error:"Image service is not configured."});
-    const quota=await getGenerationQuota(body);
+    const quota=await getGenerationQuota(body,{proof:req.headers["x-kpm-rep-demo"]});
     if(!quota.ok)return res.status(403).json({error:quota.error});
     if(!imageRef(body.image))return res.status(400).json({error:"Upload a valid kitchen photo."});
     const upper=imageRef(body.mainCustomColorImage||body.mainCustomReference);

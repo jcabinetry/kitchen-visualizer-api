@@ -374,6 +374,7 @@ export async function listCustomers() {
 
 export async function getCustomer(companyKey) {
   const key=cleanCompanyKey(companyKey);
+  if(key==="kpm-rep-demo")return {companyKey:key,companyName:"KPM Technology · Sales Demo",status:"active",monthlyLimit:100,branding:{primaryColor:"#075db9",accentColor:"#149bf2",logoUrl:"/favicon.png"},catalogSelections:[],selectedCatalogs:[]};
   if(key.startsWith(DEMO_ACCESS_PREFIX)){
     const access=await resolveDemoAccess(key);
     if(!access)return null;

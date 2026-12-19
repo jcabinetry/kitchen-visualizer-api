@@ -134,7 +134,7 @@ export default async function handler(req,res){
     const body=req.body||{};
     if(!process.env.OPENAI_API_KEY)return res.status(500).json({error:"Missing OPENAI_API_KEY."});
     if(!imageRef(body.image))return res.status(400).json({error:"Upload a valid kitchen photo."});
-    const quota=await getGenerationQuota(body);
+    const quota=await getGenerationQuota(body,{proof:req.headers["x-kpm-rep-demo"]});
     if(!quota.ok)return res.status(403).json({error:quota.error});
     const originalDoor=imageRef(body.catalogDoorSourceReference);
     const door=originalDoor||imageRef(body.catalogDoorReference);

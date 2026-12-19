@@ -1,0 +1,28 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><link rel="icon" href="/favicon.png"><title>KPM | Private Sales Demo</title><style>body{background:#eff5fb;color:#082b55;font:16px system-ui;display:grid;min-height:95vh;place-items:center}main{max-width:540px;background:white;padding:32px;border:1px solid #cddfec;border-radius:18px}a{color:#075db9}</style></head><body><main><h1>KPM Sales Demo</h1><p id="status" role="status">Verifying your sales portal session…</p><a href="https://sales.kpmvisuals.com/sales.html">Return to Sales Hub</a></main><script>
+"use strict";
+(()=>{
+ const edition=new URLSearchParams(location.search).get("edition");
+ const pages={showroom:"/custom-showroom-atelier.html",lead:"/custom-lead-visualizer-premium-test.html"};
+ const trusted=new Set(["https://sales.kpmvisuals.com","https://floor-coating-visualizer-git-sales-portal-dusty-2053s-projects.vercel.app"]);
+ const source=window.opener;
+ if(!source||!Object.hasOwn(pages,edition)){document.getElementById("status").textContent="Open a private demo from your signed-in Sales Hub. This link cannot be used on its own.";return;}
+ let done=false, timer, timeout;
+ const stop=()=>{clearInterval(timer);clearTimeout(timeout);window.removeEventListener("message",receive)};
+ async function receive(e){
+  if(done||e.source!==source||!trusted.has(e.origin)||e.data?.type!=="kpm-rep-demo-ticket"||e.data.product!=="cabinet"||e.data.edition!==edition||!(/^[a-f0-9]{64}$/).test(e.data.ticket||""))return;
+  done=true;stop();const ticket=e.data.ticket;window.opener=null;
+  try{
+   const response=await fetch(pages[edition],{cache:"no-store"});if(!response.ok)throw Error("Visualizer unavailable.");
+   let html=await response.text();
+   if(!/<head[^>]*>/i.test(html))throw Error("Visualizer could not be loaded.");
+   // Inject only into this private in-memory page. No ticket in URLs, storage, or outbound customer links.
+   const bootstrap='<scr'+'ipt>(function(){const proof='+JSON.stringify(ticket)+';document.currentScript.remove();const original=window.fetch.bind(window);window.fetch=function(input,init){const url=new URL(typeof input==="string"?input:input.url||String(input),location.href);if(url.origin===location.origin&&/^\\/api\\/generate(?:-catalog)?(?:\\.js)?$/.test(url.pathname)){const headers=new Headers(init?.headers||input?.headers);headers.set("X-KPM-Rep-Demo",proof);return original(input,{...init,headers});}return original(input,init);};})();</scr'+'ipt>';
+   const u=new URL(location.href);u.searchParams.set("companyKey","kpm-rep-demo");u.searchParams.set("demo","1");history.replaceState(null,"",u.pathname+u.search);
+   document.open();document.write(html.replace(/<head[^>]*>/i,m=>m+'<meta name="referrer" content="no-referrer">'+bootstrap));document.close();
+  }catch{document.getElementById("status").textContent="Could not open the private demo. Return to Sales Hub and try again."}
+ }
+ window.addEventListener("message",receive);
+ function ready(){for(const origin of trusted){try{source.postMessage({type:"kpm-rep-demo-ready",product:"cabinet",edition},origin)}catch{}}}
+ timer=setInterval(ready,500);timeout=setTimeout(()=>{stop();document.getElementById("status").textContent="Sales authorization expired or unavailable. Open another demo from Sales Hub."},20000);ready();
+})();
+</script></body></html>

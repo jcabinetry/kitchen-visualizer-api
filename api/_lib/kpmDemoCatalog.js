@@ -14,7 +14,7 @@ const sample=(name,hex,wood=false,i=1)=>({id:slug(name),name,label:name,value:na
 export function withDemoCatalogSelection(customer,id){
  const selections=Array.isArray(customer.catalogSelections)?customer.catalogSelections:[];
  // Only the persisted base demo account or a validated temporary demo customer returned by getCustomer.
- if(customer.companyKey!=="demo"&&!(/^kpm-demo-[0-9a-f]{48}$/.test(customer.companyKey)&&customer.expiresAt&&Date.parse(customer.expiresAt)>Date.now()))return selections;
+ if(customer.companyKey!=="demo"&&customer.companyKey!=="kpm-rep-demo"&&!(/^kpm-demo-[0-9a-f]{48}$/.test(customer.companyKey)&&customer.expiresAt&&Date.parse(customer.expiresAt)>Date.now()))return selections;
  const existing=selections.length?selections:(Array.isArray(customer.selectedCatalogs)?customer.selectedCatalogs.map(c=>typeof c==="string"?{catalogId:c,lineIds:[]}:c).filter(c=>c?.catalogId):[]);
  return [{catalogId:id,manufacturerId:id,lineIds:[]},...existing.filter(s=>s?.catalogId!==id)];
 }
