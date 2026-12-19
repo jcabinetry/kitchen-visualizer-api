@@ -16,7 +16,6 @@ import {
 } from "./_lib/generationInspectorStore.js";
 
 const DEFAULT_CATALOG_IMAGE_MODEL = CONVERSATION_IMAGE_MODEL;
-const CATALOG_IMAGE_QUALITY = "high";
 
 function stripDataUrl(dataUrl) {
   if (!dataUrl || typeof dataUrl !== "string") return null;
@@ -168,9 +167,9 @@ export default async function handler(req,res){
     if(!reservation.ok)return res.status(403).json({error:"Preview limit reached or remaining previews are in progress.",used:reservation.used,limit:quota.limit});
     await saveGenerationRecord({
       generationId,timestamp:new Date(started).toISOString(),status:"sent",
-      model:DEFAULT_CATALOG_IMAGE_MODEL,quality:CATALOG_IMAGE_QUALITY,promptVersion:version,prompt,attachmentStatus,
+      model:DEFAULT_CATALOG_IMAGE_MODEL,quality:request.tools[0].quality,promptVersion:version,prompt,attachmentStatus,
       summary:{manufacturer:body.manufacturer||body.selectedCatalog||"",cabinetLine:body.cabinetLine||"",doorStyle:details.doorName,drawerFront:body.catalogDrawerName||"",upperFinish:details.upperName,baseFinish:details.baseName,countertop:details.countertop||"",backsplash:details.backsplash||"",flooring:details.flooring||"",promptMode:"conversational-reference-edit",requestCount:1},
-      payload:{model:DEFAULT_CATALOG_IMAGE_MODEL,mainlineModel:CONVERSATION_MODEL,endpoint:"/v1/responses",size,quality:CATALOG_IMAGE_QUALITY,promptVersion:version,prompt,generationMode:"conversational-reference-edit",requestCount:1,maxImageCalls:1,passes:[{stage:"vision-guided image edit",prompt}],attachmentStatus,attachments:attachedImages},
+      payload:{model:DEFAULT_CATALOG_IMAGE_MODEL,mainlineModel:CONVERSATION_MODEL,endpoint:"/v1/responses",size,quality:request.tools[0].quality,promptVersion:version,prompt,generationMode:"conversational-reference-edit",requestCount:1,maxImageCalls:1,passes:[{stage:"vision-guided image edit",prompt}],attachmentStatus,attachments:attachedImages},
       referenceImages:attachedImages,warnings:originalDoor?[]:["Legacy saved door reference used; original photo was not supplied by this client."]
     }).catch(error=>console.warn("Generation inspector logging skipped.",error?.message||error));
     const aiStarted=Date.now();

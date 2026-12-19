@@ -79,7 +79,7 @@ export function buildConversationalCatalogRequest(body,details,size,refs){
       {type:"input_text",text:prompt},
       ...images.map(x=>({type:"input_image",image_url:x.reference,detail:"high"}))
     ]}],
-    tools:[{type:"image_generation",model:CONVERSATION_IMAGE_MODEL,action:"edit",size,quality:"high",output_format:isJpegTransportTest(body)?"jpeg":"png",...(isJpegTransportTest(body)?{output_compression:95}:{})}]
+    tools:[{type:"image_generation",model:CONVERSATION_IMAGE_MODEL,action:"edit",size,quality:"medium",output_format:isJpegTransportTest(body)?"jpeg":"png",...(isJpegTransportTest(body)?{output_compression:95}:{})}]
   };
   return {request,prompt,images};
 }

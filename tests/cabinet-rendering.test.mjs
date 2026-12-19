@@ -55,7 +55,7 @@ function checkEngine(r){
   assert.equal(req.max_tool_calls,1);assert.equal(req.store,false);assert.equal(req.parallel_tool_calls,false);
   assert.deepEqual(req.tool_choice,{type:"image_generation"});
   assert.equal(req.tools.length,1);assert.equal(req.tools[0].model,"gpt-image-2.6-sunburst");
-  assert.equal(req.tools[0].quality,"high");assert.equal(req.tools[0].action,"edit");assert.equal(req.tools[0].output_format,"jpeg");assert.equal(req.tools[0].output_compression,95);
+  assert.equal(req.tools[0].quality,"medium");assert.equal(req.tools[0].action,"edit");assert.equal(req.tools[0].output_format,"jpeg");assert.equal(req.tools[0].output_compression,95);
   assert.ok(contents(r).slice(1).every(x=>x.detail==="high"));
 }
 test("standard built-in profiles remain distinct and use the new rendering engine once",async()=>{
@@ -243,4 +243,17 @@ test("existing cabinet downloads respect the actual image format",async()=>{
   const html=await readFile(new URL("../"+path,import.meta.url),"utf8");
   assert.match(html,/link.download = .*link.href.*"kitchen-preview.jpg":"kitchen-preview.png"/,path);
  }
+});
+
+test("production uses the approved medium quality and JPEG encoding for catalog and standard generation",async()=>{
+  for(const [handler,payload] of [[catalog,cat],[standard,{...body,style:"shaker"}]]){
+    const normal=await invoke(handler,payload);
+    const attemptedOverride=await invoke(handler,{...payload,previewQuality:"high-v1"});
+    assert.equal(normal.code,200);assert.equal(normal.increments,1);assert.equal(normal.calls.length,1);
+    assert.deepEqual(normal.calls[0].request,attemptedOverride.calls[0].request);
+    assert.equal(normal.calls[0].request.tools[0].quality,"medium");
+    assert.equal(normal.calls[0].request.tools[0].output_format,"jpeg");
+    assert.equal(normal.calls[0].request.tools[0].output_compression,95);
+    if(handler===catalog){assert.equal(normal.records[0].quality,"medium");assert.equal(normal.records[0].payload.quality,"medium");}
+  }
 });
