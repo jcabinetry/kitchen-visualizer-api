@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>Send Photo | KPM Visuals</title>
+<style>
+:root{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#202b32;background:#f6f5f1}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:16px}
+.card{width:min(480px,100%);background:#fff;border:1px solid #deded9;border-radius:16px;padding:26px;box-shadow:0 12px 38px #17203312}
+.brand{font-size:14px;font-weight:700;letter-spacing:.06em;color:#41575a}
+h1{margin:14px 0;font:500 30px/1.15 Georgia,serif}p{font-size:15px;line-height:1.55;color:#536167}
+.controls{display:grid;gap:10px;margin-top:20px}
+button{min-height:49px;width:100%;border-radius:8px;border:1px solid #b3bdbd;background:#fff;font:inherit;font-weight:700;color:#253033;cursor:pointer}
+button:disabled{opacity:.45;cursor:not-allowed}.primary{background:#244b4f;color:#fff;border-color:#244b4f}button:focus-visible{outline:3px solid #8aafaf;outline-offset:2px}
+.preview{margin-top:18px;border-radius:10px;background:#edf0ed;overflow:hidden}.preview img{display:block;width:100%;max-height:360px;object-fit:contain}
+.status{min-height:24px;margin-top:12px;font-size:14px;font-weight:600;line-height:1.45}
+.note{font-size:12px;color:#606d70;margin:16px 0 0}.success{text-align:center;padding:20px 0}.check{display:grid;place-items:center;border-radius:50%;width:64px;height:64px;margin:0 auto;color:#265a43;background:#e0f2e7;font-size:35px}
+[hidden]{display:none!important}input[type=file]{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
+</style>
+</head>
+<body>
+<main class="card">
+  <div class="brand">KPM Visuals</div>
+  <section id="uploadSection">
+    <h1 id="title">Send your photo</h1>
+    <p id="copy">Take a photo or select one from your phone. It will appear on the visualizer screen automatically.</p>
+    <input id="camera" type="file" accept="image/*" capture="environment" tabindex="-1">
+    <input id="gallery" type="file" accept="image/*" tabindex="-1">
+    <div class="controls">
+      <button id="take" class="primary" type="button" disabled>Take a photo</button>
+      <button id="choose" type="button" disabled>Choose from photo library</button>
+    </div>
+    <div id="preview" class="preview" hidden><img id="previewImage" alt="Your selected photo"></div>
+    <div class="controls"><button id="send" class="primary" type="button" disabled>Send photo to visualizer</button></div>
+    <div id="status" class="status" role="status" aria-live="polite">Checking your upload link…</div>
+    <p class="note">This one-time link expires in 10 minutes. The photo is temporarily stored for transfer and deleted when received or when the link expires.</p>
+  </section>
+  <section id="success" class="success" hidden>
+    <div class="check" aria-hidden="true">✓</div><h1>Photo sent</h1>
+    <p>Return to the visualizer screen to continue. You can close this page.</p>
+  </section>
+</main>
+<script>
+(function(){
+  const q=new URLSearchParams(location.hash.slice(1));
+  const session=q.get("session")||"",token=q.get("uploadToken")||"",app=q.get("app")||"";
+  const $=id=>document.getElementById(id);
+  const camera=$("camera"),gallery=$("gallery"),take=$("take"),choose=$("choose"),send=$("send"),status=$("status");
+  let prepared="",allowed=false,busy=false,version=0;
+  if(app==="cabinet")$("title").textContent="Send your kitchen photo";
+  if(app==="floor")$("title").textContent="Send your garage or floor photo";
+  function sync(){take.disabled=choose.disabled=!allowed||busy;send.disabled=!allowed||busy||!prepared;}
+  function success(){allowed=false;sync();$("uploadSection").hidden=true;$("success").hidden=false;prepared="";}
+  async function rpc(action,image){
+    const response=await fetch("/api/photo-session",{method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",credentials:"omit",body:JSON.stringify({action,session,token,...(image?{image}:{})})});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw Object.assign(new Error(data.error||"Phone upload is temporarily unavailable."),{status:response.status});
+    return data;
+  }
+  async function check(){
+    if(!/^[A-Za-z0-9_-]{24}$/.test(session)||!/^[A-Za-z0-9_-]{43}$/.test(token)||!["cabinet","floor"].includes(app)){
+      status.textContent="This upload link is invalid. Scan a new QR code.";return;
+    }
+    try{const data=await rpc("check");if(data.status==="ready"){success();return;}allowed=data.status==="waiting";status.textContent=allowed?"Take a photo or choose one from your library.":"Scan a new QR code.";}
+    catch(err){status.textContent=err.message;}
+    sync();
+  }
+  function loadImage(file){return new Promise((resolve,reject)=>{
+    const url=URL.createObjectURL(file),img=new Image();
+    img.onload=()=>{URL.revokeObjectURL(url);resolve(img);};
+    img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error("Your browser could not open this photo. Try taking a new photo or selecting a JPG."));};
+    img.src=url;
+  });}
+  async function compress(file){
+    const img=await loadImage(file);
+    let maxSide=1800,quality=.90;
+    for(let attempt=0;attempt<7;attempt++){
+      const scale=Math.min(1,maxSide/Math.max(img.naturalWidth,img.naturalHeight));
+      const canvas=document.createElement("canvas");
+      canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+      const ctx=canvas.getContext("2d",{alpha:false});ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);
+      const data=canvas.toDataURL("image/jpeg",quality);
+      if(data.startsWith("data:image/jpeg;base64,")&&data.length<1_750_000)return data;
+      quality=Math.max(.68,quality-.045);maxSide=Math.round(maxSide*.85);
+    }
+    throw Error("The photo is too large. Try another photo.");
+  }
+  async function select(input){
+    const file=input.files?.[0];if(!file||!allowed||busy)return;
+    const attempt=++version;prepared="";busy=true;sync();status.textContent="Preparing your photo…";$("preview").hidden=true;
+    try{const result=await compress(file);if(attempt!==version)return;prepared=result;$("previewImage").src=prepared;$("preview").hidden=false;status.textContent="Photo ready. Tap Send photo to visualizer.";}
+    catch(err){status.textContent=err.message;}
+    finally{if(attempt===version){busy=false;sync();input.value="";}}
+  }
+  take.addEventListener("click",()=>camera.click());
+  choose.addEventListener("click",()=>gallery.click());
+  camera.addEventListener("change",()=>select(camera));gallery.addEventListener("change",()=>select(gallery));
+  send.addEventListener("click",async()=>{
+    if(!allowed||busy||!prepared)return;
+    busy=true;sync();status.textContent="Sending photo…";
+    try{await rpc("upload",prepared);success();}
+    catch(err){status.textContent=err.message;if(err.status===404||err.status===409)allowed=false;}
+    finally{busy=false;sync();}
+  });
+  check();
+})();
+</script>
+</body>
+</html>

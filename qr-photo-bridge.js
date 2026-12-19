@@ -1,174 +1,115 @@
 (function(){
-  const API_BASE="https://kitchen-visualizer-api.vercel.app";
-  if(window.__kpmQrPhotoBridgeLoaded)return;
-  window.__kpmQrPhotoBridgeLoaded=true;
-
-  const input=document.getElementById("jcr_photo")||document.getElementById("fcv-photo");
+  const script=document.currentScript;
+  const app=script?.dataset.app;
+  if(!["cabinet","floor"].includes(app))return;
+  if(window.__kpmQrPhotoV2)return;
+  const input=document.getElementById("fcv-photo")||document.getElementById("jcr_photo");
   if(!input)return;
-
-  const app=input.id==="fcv-photo"?"floor":"cabinet";
-  const params=new URLSearchParams(location.search);
-  const companyKey=params.get("companyKey")||params.get("company")||window.DEMO_COMPANY_KEY||document.documentElement.dataset.companyKey||"public";
-  const hostCard=input.closest(".jcr-card,.fcv-card")||input.parentElement;
-  if(!hostCard)return;
-
+  window.__kpmQrPhotoV2=true;
+  const host=app==="floor"?"https://floor-coating-visualizer.vercel.app":"https://kitchen-visualizer-api.vercel.app";
+  const endpoint=host+"/api/photo-session";
+  const anchor=document.querySelector(".kv-studio-photo-buttons")||document.getElementById("fcv-preview")||input;
   const style=document.createElement("style");
   style.textContent=`
-  .kpm-phone-upload{margin-top:14px;border:1px solid #dbe3ef;border-radius:18px;background:linear-gradient(180deg,#fff,#f8fafc);padding:16px}
-  .kpm-phone-row{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-  .kpm-phone-copy strong{display:block;font-size:16px;color:#172033}.kpm-phone-copy small{display:block;margin-top:4px;color:#687386;line-height:1.35}
-  .kpm-phone-btn{min-height:44px;border:0;border-radius:12px;padding:0 16px;background:#2457a6;color:#fff;font:inherit;font-weight:900;cursor:pointer}
-  .kpm-phone-modal{position:fixed;inset:0;background:rgba(15,23,42,.62);z-index:2147483000;display:none;place-items:center;padding:18px}
-  .kpm-phone-modal.active{display:grid}
-  .kpm-phone-dialog{width:min(440px,100%);background:#fff;border-radius:24px;box-shadow:0 30px 90px rgba(0,0,0,.3);padding:22px;text-align:center;position:relative}
-  .kpm-phone-close{position:absolute;right:12px;top:12px;border:0;width:38px;height:38px;border-radius:999px;background:#eef2f7;color:#172033;font-size:22px;cursor:pointer}
-  .kpm-phone-dialog h3{margin:8px 34px 8px;font-size:24px;color:#172033}.kpm-phone-dialog p{color:#687386;line-height:1.45}
-  .kpm-qr-wrap{width:250px;height:250px;margin:16px auto;display:grid;place-items:center;border:1px solid #e0e6ef;border-radius:18px;background:white;padding:12px}
-  .kpm-qr-wrap canvas{max-width:100%;height:auto}
-  .kpm-phone-url{font-size:12px;word-break:break-all;background:#f6f8fb;padding:10px;border-radius:10px;color:#5e6878}
-  .kpm-phone-status{min-height:22px;margin-top:12px;font-size:14px;font-weight:800;color:#2457a6}
-  .kpm-phone-actions{display:flex;gap:8px;margin-top:12px}.kpm-phone-actions button{flex:1;min-height:42px;border:0;border-radius:10px;font:inherit;font-weight:850;cursor:pointer}.kpm-copy{background:#edf3ff;color:#2457a6}.kpm-cancel{background:#eef1f6;color:#172033}
-  @media(max-width:540px){.kpm-phone-row{align-items:stretch}.kpm-phone-btn{width:100%}.kpm-phone-dialog{padding:18px}.kpm-qr-wrap{width:220px;height:220px}}
+    .kpm-phone-upload{box-sizing:border-box;width:100%;margin:16px 0 8px;padding:14px;border:1px solid #d9dedf;border-radius:12px;background:#fff;color:#172033;text-align:left;line-height:1.4}
+    .kpm-phone-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+    .kpm-phone-copy{flex:1;min-width:160px}.kpm-phone-copy strong{display:block;font-size:15px;font-weight:700;line-height:1.35;color:#172033}.kpm-phone-copy small{display:block;color:#667085;font-size:12px;margin-top:3px}
+    .kpm-phone-upload button,.kpm-phone-upload a.kpm-phone-link{box-sizing:border-box;border-radius:8px;border:1px solid #d0d5dd;background:#fff;color:#172033;font:inherit;font-size:13px;font-weight:750;min-height:44px;padding:9px 14px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:7px}
+    .kpm-phone-upload .kpm-phone-start{background:var(--kv-primary,#2457a6);color:#fff;border-color:var(--kv-primary,#2457a6)}
+    .kpm-phone-upload button:disabled{opacity:.5;cursor:not-allowed}
+    .kpm-phone-upload button:focus-visible,.kpm-phone-upload a:focus-visible{outline:3px solid #739ad1;outline-offset:2px}
+    .kpm-phone-expanded{border-top:1px solid #e7eaec;padding-top:14px;margin-top:14px;text-align:center}
+    .kpm-phone-expanded[hidden],.kpm-phone-qr[hidden],.kpm-phone-actions[hidden]{display:none!important}
+    .kpm-phone-qr{display:block;width:min(268px,100%);height:auto;margin:12px auto;border:1px solid #e4e7ec;padding:4px;background:#fff}
+    .kpm-phone-instructions{margin:0 auto 8px;max-width:400px;font-size:14px;color:#344054}
+    .kpm-phone-status{margin:10px 0 0;font-size:13px;color:#344054;min-height:20px;overflow-wrap:anywhere}
+    .kpm-phone-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:12px}
+    @media(max-width:540px){.kpm-phone-start{width:100%}.kpm-phone-row{align-items:stretch}.kpm-phone-expanded{padding:10px 0}.kpm-phone-actions>*{flex:1}}
   `;
   document.head.appendChild(style);
-
-  const panel=document.createElement("div");
+  const panel=document.createElement("section");
   panel.className="kpm-phone-upload";
-  panel.innerHTML=`
-    <div class="kpm-phone-row">
-      <div class="kpm-phone-copy">
-        <strong>Upload from a phone</strong>
-        <small>Scan a QR code and send the photo straight to this showroom screen.</small>
-      </div>
-      <button class="kpm-phone-btn" type="button">Show QR Code</button>
-    </div>`;
-  const preview=input.id==="fcv-photo"?document.getElementById("fcv-preview"):null;
-  if(preview)preview.insertAdjacentElement("afterend",panel); else input.insertAdjacentElement("afterend",panel);
-
-  const modal=document.createElement("div");
-  modal.className="kpm-phone-modal";
-  modal.innerHTML=`
-    <div class="kpm-phone-dialog" role="dialog" aria-modal="true" aria-label="Upload from phone">
-      <button class="kpm-phone-close" type="button" aria-label="Close">×</button>
-      <h3>Scan to upload your photo</h3>
-      <p>Open your phone camera, scan the code, then take or choose a photo. It will appear here automatically.</p>
-      <div class="kpm-qr-wrap"><canvas width="220" height="220"></canvas></div>
-      <div class="kpm-phone-url"></div>
-      <div class="kpm-phone-status">Creating secure upload session...</div>
-      <div class="kpm-phone-actions">
-        <button class="kpm-copy" type="button">Copy Link</button>
-        <button class="kpm-cancel" type="button">Close</button>
-      </div>
-    </div>`;
-  document.body.appendChild(modal);
-
-  const qrCanvas=modal.querySelector("canvas");
-  const urlBox=modal.querySelector(".kpm-phone-url");
-  const statusBox=modal.querySelector(".kpm-phone-status");
-  const showButton=panel.querySelector(".kpm-phone-btn");
-  const closeButtons=[modal.querySelector(".kpm-phone-close"),modal.querySelector(".kpm-cancel")];
-  const copyButton=modal.querySelector(".kpm-copy");
-  let currentSession="";
-  let currentUrl="";
-  let pollTimer=null;
-  let qrLibPromise=null;
-
-  function loadQrLib(){
-    if(window.QRCode)return Promise.resolve(window.QRCode);
-    if(qrLibPromise)return qrLibPromise;
-    qrLibPromise=new Promise((resolve,reject)=>{
-      const script=document.createElement("script");
-      script.src="https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js";
-      script.onload=()=>window.QRCode?resolve(window.QRCode):reject(new Error("QR library unavailable."));
-      script.onerror=()=>reject(new Error("QR library unavailable."));
-      document.head.appendChild(script);
-    });
-    return qrLibPromise;
+  panel.innerHTML=`<div class="kpm-phone-row"><div class="kpm-phone-copy"><strong>Upload from your phone</strong><small>Scan a QR code to send your photo directly here.</small></div><button class="kpm-phone-start" type="button" aria-expanded="false">Show QR code</button></div>
+  <div class="kpm-phone-expanded" hidden>
+   <p class="kpm-phone-instructions">Scan with your phone camera, then take or choose a photo. It will appear here automatically. The link expires in 10 minutes.</p>
+   <img class="kpm-phone-qr" alt="Scan this QR code with your phone camera" hidden>
+   <p class="kpm-phone-status" role="status" aria-live="polite"></p>
+   <div class="kpm-phone-actions" hidden><button class="kpm-phone-copy-btn" type="button">Copy link</button><a class="kpm-phone-link" target="_blank" rel="noopener noreferrer">Open upload link</a></div>
+   <button class="kpm-phone-cancel" type="button" style="margin-top:10px">Cancel</button>
+  </div>`;
+  anchor.insertAdjacentElement("afterend",panel);
+  const startBtn=panel.querySelector(".kpm-phone-start"),expanded=panel.querySelector(".kpm-phone-expanded"),image=panel.querySelector(".kpm-phone-qr"),status=panel.querySelector(".kpm-phone-status"),actions=panel.querySelector(".kpm-phone-actions"),link=panel.querySelector(".kpm-phone-link"),copy=panel.querySelector(".kpm-phone-copy-btn"),cancel=panel.querySelector(".kpm-phone-cancel");
+  let active=null,serial=0,timer=null,injecting=false,failures=0;
+  function state(){startBtn.disabled=input.disabled; }
+  new MutationObserver(state).observe(input,{attributes:true,attributeFilter:["disabled"]});
+  state();
+  async function rpc(body){
+    const response=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",credentials:"omit",body:JSON.stringify(body)});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw Object.assign(new Error(result.error||"Phone upload is temporarily unavailable."),{status:response.status});
+    return result;
   }
-
-  function closeModal(){
-    modal.classList.remove("active");
-    if(pollTimer){clearInterval(pollTimer);pollTimer=null;}
+  function clearTimer(){if(timer!==null)clearTimeout(timer);timer=null;}
+  function release(record){if(record)rpc({action:"close",session:record.session,token:record.desktopToken}).catch(()=>{});}
+  function reset(show=false){
+    serial++;clearTimer();
+    const record=active;active=null;release(record);
+    expanded.hidden=!show;image.hidden=true;image.removeAttribute("src");actions.hidden=true;link.removeAttribute("href");
+    startBtn.setAttribute("aria-expanded",String(show));startBtn.textContent=show?"New QR code":"Show QR code";
   }
-  closeButtons.forEach(btn=>btn&&btn.addEventListener("click",closeModal));
-  modal.addEventListener("click",e=>{if(e.target===modal)closeModal();});
-
-  async function copy(value){
-    try{await navigator.clipboard.writeText(value);statusBox.textContent="Upload link copied."}
-    catch(_){
-      const t=document.createElement("textarea");t.value=value;document.body.appendChild(t);t.select();document.execCommand("copy");t.remove();statusBox.textContent="Upload link copied.";
-    }
-  }
-  copyButton.addEventListener("click",()=>currentUrl&&copy(currentUrl));
-
-  async function pushIntoVisualizer(imageUrl){
-    statusBox.textContent="Photo received. Loading it into the visualizer...";
-    const response=await fetch(imageUrl,{cache:"no-store"});
-    if(!response.ok)throw new Error("Could not download uploaded photo.");
-    const blob=await response.blob();
-    const file=new File([blob],"phone-upload.jpg",{type:blob.type||"image/jpeg"});
+  cancel.addEventListener("click",()=>reset(false));
+  input.addEventListener("change",()=>{if(!injecting&&active&&input.files?.length)reset(false);});
+  copy.addEventListener("click",async()=>{
+    const value=active?.uploadUrl;if(!value)return;
+    try{await navigator.clipboard.writeText(value);status.textContent="Upload link copied. Waiting for your photo…";}
+    catch{const field=document.createElement("textarea");field.value=value;panel.appendChild(field);field.select();const ok=document.execCommand("copy");field.remove();status.textContent=ok?"Upload link copied.":"Use Open upload link, or right-click it to copy the link.";}
+  });
+  async function receive(record,data,version){
+    if(version!==serial||record!==active)return;
+    if(input.disabled)throw Error("The photo controls are not available yet. Try again.");
+    if(typeof data.image!=="string"||!data.image.startsWith("data:image/jpeg;base64,"))throw Error("The uploaded photo could not be read.");
+    // Reuse the existing visualizer's file upload pipeline, without rendering or submitting a lead.
+    const content=await (await fetch(data.image)).blob();
+    if(version!==serial||record!==active)return;
     const dt=new DataTransfer();
-    dt.items.add(file);
-    input.files=dt.files;
-    input.dispatchEvent(new Event("change",{bubbles:true}));
-    await fetch(API_BASE+"/api/photo-session",{
-      method:"DELETE",
-      headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({session:currentSession})
-    }).catch(()=>{});
-    statusBox.textContent="Photo added to the visualizer.";
-    setTimeout(closeModal,900);
+    dt.items.add(new File([content],"phone-photo.jpg",{type:"image/jpeg"}));
+    injecting=true;
+    try{input.files=dt.files;input.dispatchEvent(new Event("change",{bubbles:true}));}
+    finally{injecting=false;}
+    reset(true);
+    status.textContent="Photo received. Continue your design above.";
+    startBtn.textContent="Upload another photo";
+    cancel.textContent="Done";
   }
-
-  async function poll(){
-    if(!currentSession)return;
+  async function poll(record,version){
+    if(version!==serial||record!==active)return;
+    if(Date.now()>=record.expiresAt){reset(true);status.textContent="This QR code expired. Select New QR code to try again.";return;}
     try{
-      const response=await fetch(API_BASE+"/api/photo-session?session="+encodeURIComponent(currentSession),{cache:"no-store"});
-      const data=await response.json().catch(()=>({}));
-      if(response.status===404){
-        statusBox.textContent="This QR code expired. Close and create a new one.";
-        if(pollTimer){clearInterval(pollTimer);pollTimer=null;}
-        return;
-      }
-      if(!response.ok)return;
-      if(data.status==="ready"&&data.imageUrl){
-        if(pollTimer){clearInterval(pollTimer);pollTimer=null;}
-        await pushIntoVisualizer(data.imageUrl);
-      }
-    }catch(_){}
-  }
-
-  async function start(){
-    modal.classList.add("active");
-    statusBox.textContent="Creating secure upload session...";
-    urlBox.textContent="";
-    currentSession="";
-    currentUrl="";
-    if(pollTimer){clearInterval(pollTimer);pollTimer=null;}
-    try{
-      const response=await fetch(API_BASE+"/api/photo-session",{
-        method:"POST",
-        headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({companyKey,app})
-      });
-      const data=await response.json().catch(()=>({}));
-      if(!response.ok)throw new Error(data.error||"Could not create upload session.");
-      currentSession=data.session;
-      currentUrl=location.origin+"/qr-photo-upload.html?session="+encodeURIComponent(data.session)+"&app="+encodeURIComponent(app);
-      urlBox.textContent=currentUrl;
-      statusBox.textContent="Waiting for photo from phone...";
-      try{
-        const QR=await loadQrLib();
-        await QR.toCanvas(qrCanvas,currentUrl,{width:220,margin:1,errorCorrectionLevel:"M"});
-      }catch(_){
-        statusBox.textContent="QR code could not load. Use Copy Link instead.";
-      }
-      pollTimer=setInterval(poll,1800);
-      poll();
+      const data=await rpc({action:"poll",session:record.session,token:record.desktopToken});
+      if(version!==serial||record!==active)return;
+      failures=0;
+      if(data.status==="ready"){status.textContent="Photo received. Loading it…";await receive(record,data,version);return;}
+      status.textContent="Waiting for a photo from your phone…";
     }catch(err){
-      statusBox.textContent=err.message||"Could not create upload session.";
+      if(version!==serial||record!==active)return;
+      if(err.status===404){reset(true);status.textContent="This QR code expired. Select New QR code to try again.";return;}
+      failures++;status.textContent=failures>=3?"Connection interrupted. Retrying automatically…":"Waiting for a photo from your phone…";
     }
+    if(version===serial&&record===active)timer=setTimeout(()=>poll(record,version),failures?4000:2500);
   }
-
-  showButton.addEventListener("click",start);
+  startBtn.addEventListener("click",async()=>{
+    if(input.disabled)return;
+    reset(true);const version=serial;cancel.textContent="Cancel";failures=0;
+    status.textContent="Creating your private upload link…";
+    try{
+      const record=await rpc({action:"create",app});
+      if(version!==serial){release(record);return;}
+      if(!record.session||!record.desktopToken||!record.uploadUrl?.startsWith(host+"/qr-photo-upload.html#")||!record.qrImage?.startsWith("data:image/png;base64,"))throw Error("Could not create the upload link.");
+      active=record;
+      image.src=record.qrImage;image.hidden=false;
+      link.href=record.uploadUrl;actions.hidden=false;
+      status.textContent="Waiting for a photo from your phone…";
+      poll(record,version);
+    }catch(err){if(version===serial)status.textContent=err.message||"Could not create a QR code.";}
+  });
 })();

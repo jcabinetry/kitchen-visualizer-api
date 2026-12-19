@@ -1,141 +1,110 @@
-import crypto from "crypto";
-import { put, del } from "@vercel/blob";
+import { randomBytes, createHash } from "node:crypto";
 import { getRedis } from "./_lib/redisClient.js";
-import { setCorsHeaders } from "./_lib/cors.js";
+import sharp from "sharp";
 
-const TTL_SECONDS = 30 * 60;
-const MAX_DATA_URL_LENGTH = 3_500_000;
-const ALLOWED_TYPES = new Set(["image/jpeg","image/png","image/webp"]);
+export const config = {api:{bodyParser:{sizeLimit:"3mb"}}};
+const TTL_SECONDS=600;
+const MAX_DATA_LENGTH=1_800_000;
+const MAX_BYTES=1_350_000;
+const HOSTS={cabinet:"https://kitchen-visualizer-api.vercel.app",floor:"https://floor-coating-visualizer.vercel.app"};
+const idPattern=/^[A-Za-z0-9_-]{24}$/;
+const tokenPattern=/^[A-Za-z0-9_-]{43}$/;
+const hash=value=>createHash("sha256").update(value).digest("hex");
+const key=id=>"qr-photo:v2:"+id;
+const limited=`
+local n=redis.call('INCR',KEYS[1])
+if n==1 then redis.call('EXPIRE',KEYS[1],600) end
+return n
+`;
+const stateScript=`
+local raw=redis.call('GET',KEYS[1])
+if not raw then return {404,'expired'} end
+local ttl=redis.call('PTTL',KEYS[1])
+if ttl<=0 then return {404,'expired'} end
+local r=cjson.decode(raw)
+local a=ARGV[1]
+local supplied=ARGV[2]
+if a=='check' or a=='upload' then
+  if supplied~=r.uploadHash then return {404,'expired'} end
+else
+  if supplied~=r.desktopHash then return {404,'expired'} end
+end
+if a=='close' then redis.call('DEL',KEYS[1]); return {200,'closed'} end
+if a=='upload' then
+  if r.status~='waiting' then return {409,'already uploaded'} end
+  r.status='ready';r.image=ARGV[3]
+  redis.call('SET',KEYS[1],cjson.encode(r),'PX',ttl)
+  return {200,'ready',r.expiresAt}
+end
+if a=='poll' then return {200,r.status,r.expiresAt,r.image or ''} end
+return {200,r.status,r.expiresAt}
+`;
 
-function keyFor(id){ return "photo-session:" + id; }
-function clean(value, max=120){
-  return String(value || "").trim().replace(/[^a-zA-Z0-9._-]+/g,"-").slice(0,max);
+async function renderQR(url){
+  const {default:QRCode}=await import("qrcode");
+  return QRCode.toDataURL(url,{width:320,margin:4,errorCorrectionLevel:"M"});
 }
-function parseStored(value){
-  if(!value) return null;
-  if(typeof value === "string"){
-    try { return JSON.parse(value); } catch { return null; }
-  }
-  return value;
+async function validatePhoto(image){
+  if(typeof image!=="string"||image.length>MAX_DATA_LENGTH)return false;
+  const m=image.match(/^data:image\/jpeg;base64,([A-Za-z0-9+/]+={0,2})$/);
+  if(!m)return false;
+  const bytes=Buffer.from(m[1],"base64");
+  if(bytes.length<32||bytes.length>MAX_BYTES)return false;
+  try{
+    const info=await sharp(bytes,{limitInputPixels:5_000_000,failOn:"error"}).metadata();
+    return info.format==="jpeg"&&info.width>0&&info.height>0&&info.width*info.height<=5_000_000;
+  }catch{return false;}
 }
-function sessionId(){
-  return crypto.randomBytes(18).toString("base64url");
-}
-function extFromType(type){
-  if(type === "image/png") return "png";
-  if(type === "image/webp") return "webp";
-  return "jpg";
-}
-function publicRecord(record){
-  return {
-    session: record.session,
-    status: record.status,
-    app: record.app,
-    expiresAt: record.expiresAt,
-    uploadedAt: record.uploadedAt || null,
-    imageUrl: record.status === "ready" ? record.imageUrl : null
+export function createPhotoSessionHandler({getStore=getRedis,qr=renderQR,validate=validatePhoto}={}){
+  return async function handler(req,res){
+    res.setHeader("Access-Control-Allow-Origin","*");
+    res.setHeader("Access-Control-Allow-Methods","POST, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers","Content-Type");
+    res.setHeader("Cache-Control","no-store, max-age=0");
+    res.setHeader("Referrer-Policy","no-referrer");
+    if(req.method==="OPTIONS")return res.status(204).end();
+    if(req.method!=="POST")return res.status(405).json({error:"Use the current showroom photo uploader."});
+    const body=req.body||{},action=body.action;
+    if(!["create","check","poll","upload","close"].includes(action))return res.status(400).json({error:"Invalid upload action."});
+    try{
+      const redis=getStore();
+      if(action==="create"){
+        const app=body.app;
+        if(!Object.hasOwn(HOSTS,app))return res.status(400).json({error:"Invalid visualizer."});
+        const ip=String(req.headers?.["x-forwarded-for"]||req.headers?.["x-real-ip"]||"unknown").split(",")[0].trim().slice(0,100);
+        const count=Number(await redis.eval(limited,["qr-photo:rate:"+hash(ip)],[]));
+        if(count>20)return res.status(429).json({error:"Too many upload links. Please try again in a few minutes."});
+        const session=randomBytes(18).toString("base64url");
+        const uploadToken=randomBytes(32).toString("base64url");
+        const desktopToken=randomBytes(32).toString("base64url");
+        const expiresAt=Date.now()+TTL_SECONDS*1000;
+        const url=HOSTS[app]+"/qr-photo-upload.html#"+new URLSearchParams({session,uploadToken,app}).toString();
+        const qrImage=await qr(url);
+        const record={app,status:"waiting",uploadHash:hash(uploadToken),desktopHash:hash(desktopToken),expiresAt};
+        await redis.set(key(session),JSON.stringify(record),{ex:TTL_SECONDS});
+        return res.status(200).json({session,desktopToken,uploadUrl:url,qrImage,expiresAt});
+      }
+      const session=String(body.session||""),token=String(body.token||"");
+      if(!idPattern.test(session)||!tokenPattern.test(token))return res.status(404).json({error:"This upload link expired or is invalid. Create a new QR code."});
+      const args=[action,hash(token)];
+      if(action==="upload"){
+        const check=await redis.eval(stateScript,[key(session)],["check",args[1]]);
+        if(Number(check[0])!==200)return res.status(404).json({error:"This upload link expired or is invalid. Scan a new QR code."});
+        if(check[1]!=="waiting")return res.status(409).json({error:"This photo link has already been used."});
+        if(!await validate(body.image))return res.status(400).json({error:"Choose a valid JPEG photo under the upload size limit."});
+        args.push(body.image);
+      }
+      const row=await redis.eval(stateScript,[key(session)],args),code=Number(row[0]);
+      if(code===404)return res.status(404).json({error:"This upload link expired or is invalid. Create a new QR code."});
+      if(code===409)return res.status(409).json({error:"This photo link has already been used."});
+      if(code!==200)throw Error("Unrecognized upload session state");
+      const reply={status:row[1],expiresAt:Number(row[2])||null};
+      if(action==="poll"&&reply.status==="ready")reply.image=String(row[3]||"");
+      return res.status(200).json(reply);
+    }catch(err){
+      console.warn("QR photo session request failed",err?.name||"Error");
+      return res.status(503).json({error:"Phone upload is temporarily unavailable. Please try again or upload the photo directly."});
+    }
   };
 }
-
-export default async function handler(req,res){
-  if(setCorsHeaders(req,res,"GET, POST, PUT, DELETE, OPTIONS")) return;
-  res.setHeader("Cache-Control","no-store, max-age=0");
-
-  try{
-    const redis = getRedis();
-
-    if(req.method === "POST"){
-      const companyKey = clean(req.body?.companyKey || "public", 100) || "public";
-      const app = clean(req.body?.app || "visualizer", 40) || "visualizer";
-      const session = sessionId();
-      const now = Date.now();
-      const record = {
-        session,
-        companyKey,
-        app,
-        status:"waiting",
-        createdAt:now,
-        expiresAt:now + TTL_SECONDS*1000
-      };
-      await redis.set(keyFor(session), JSON.stringify(record), { ex: TTL_SECONDS });
-      return res.status(200).json(publicRecord(record));
-    }
-
-    if(req.method === "GET"){
-      const session = clean(req.query?.session, 120);
-      if(!session) return res.status(400).json({error:"Session required."});
-      const record = parseStored(await redis.get(keyFor(session)));
-      if(!record) return res.status(404).json({error:"Upload session expired or not found."});
-      return res.status(200).json(publicRecord(record));
-    }
-
-    if(req.method === "PUT"){
-      const session = clean(req.body?.session, 120);
-      const image = String(req.body?.image || "");
-      const fileName = clean(req.body?.fileName || "photo", 100);
-      if(!session) return res.status(400).json({error:"Session required."});
-      if(!image.startsWith("data:image/") || image.length > MAX_DATA_URL_LENGTH){
-        return res.status(413).json({error:"Photo is too large. Please choose a smaller photo."});
-      }
-
-      const record = parseStored(await redis.get(keyFor(session)));
-      if(!record) return res.status(404).json({error:"Upload session expired. Scan the new QR code on the showroom screen."});
-
-      const match = image.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=\r\n]+)$/i);
-      if(!match) return res.status(400).json({error:"Unsupported photo format."});
-      const contentType = match[1].toLowerCase();
-      if(!ALLOWED_TYPES.has(contentType)) return res.status(400).json({error:"Unsupported photo format."});
-      const bytes = Buffer.from(match[2], "base64");
-      if(bytes.length > 2_700_000) return res.status(413).json({error:"Photo is too large after processing."});
-
-      if(!process.env.BLOB_READ_WRITE_TOKEN){
-        return res.status(500).json({error:"Photo upload storage is not configured."});
-      }
-
-      if(record.blobUrl){
-        try{ await del(record.blobUrl); }catch(_){}
-      }
-
-      const safeCompany = clean(record.companyKey || "public", 80) || "public";
-      const safeApp = clean(record.app || "visualizer", 40) || "visualizer";
-      const pathname = [
-        "qr-photo-sessions",
-        safeApp,
-        safeCompany,
-        session + "-" + Date.now() + "." + extFromType(contentType)
-      ].join("/");
-
-      const blob = await put(pathname, bytes, {
-        access:"public",
-        contentType
-      });
-
-      const updated = {
-        ...record,
-        status:"ready",
-        imageUrl:blob.url,
-        blobUrl:blob.url,
-        fileName,
-        uploadedAt:Date.now()
-      };
-      const secondsLeft = Math.max(60, Math.ceil((record.expiresAt - Date.now())/1000));
-      await redis.set(keyFor(session), JSON.stringify(updated), { ex: secondsLeft });
-      return res.status(200).json(publicRecord(updated));
-    }
-
-    if(req.method === "DELETE"){
-      const session = clean(req.body?.session || req.query?.session, 120);
-      if(!session) return res.status(400).json({error:"Session required."});
-      const record = parseStored(await redis.get(keyFor(session)));
-      if(record?.blobUrl){
-        try{ await del(record.blobUrl); }catch(_){}
-      }
-      await redis.del(keyFor(session));
-      return res.status(200).json({ok:true});
-    }
-
-    return res.status(405).json({error:"Method not allowed."});
-  }catch(error){
-    return res.status(500).json({error:error?.message || "Photo session failed."});
-  }
-}
+export default createPhotoSessionHandler();
