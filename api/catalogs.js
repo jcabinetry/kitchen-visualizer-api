@@ -1,3 +1,4 @@
+import { DEMO_CATALOG_ID, getDemoCatalog } from "./_lib/kpmDemoCatalog.js";
 import { requireAdmin as sharedAdmin } from "./_lib/adminAuth.js";
 import { setCorsHeaders } from "./_lib/cors.js";
 import { archiveCatalog, getCatalog, listCatalogs, listCatalogVersions, saveCatalog } from "./_lib/catalogStore.js";
@@ -33,6 +34,8 @@ export default async function handler(req, res) {
     if (req.method === "GET") {
       const catalogId = req.query.catalogId || req.query.id;
       if (catalogId) {
+        // Read-only, original sample material library. Kept separate from editable customer catalogs.
+        if (catalogId === DEMO_CATALOG_ID) return res.status(200).json(getDemoCatalog());
         const catalog = await getCatalog(catalogId);
         if (!catalog || catalog.status === "archived") return res.status(404).json({ error: "Catalog not found." });
 
