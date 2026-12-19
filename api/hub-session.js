@@ -1,7 +1,7 @@
 import {createHash,createPrivateKey,randomBytes,scryptSync,sign,timingSafeEqual} from "node:crypto";
 import {getRedis} from "./_lib/redisClient.js";
 const PREFIX="kpm:owner-hub:v1:", CREDENTIAL=PREFIX+"credential", COOKIE="__Host-kpm_owner";
-const ORIGINS=new Set(["https://showroom.kpmvisuals.com","https://kitchen-visualizer-api.vercel.app"]);
+const ORIGINS=new Set(["https://showroom.kpmvisuals.com","https://kitchen-visualizer-api.vercel.app","https://admin.kpmvisuals.com"]);
 const MAX_ACCESS=180;
 const sha=v=>createHash("sha256").update(v).digest("hex");
 const same=(a,b)=>{if(typeof a!=="string"||typeof b!=="string")return false;const x=Buffer.from(a),y=Buffer.from(b);return x.length===y.length&&timingSafeEqual(x,y)};
