@@ -4,5 +4,17 @@
       "path": "/api/admin/process-catalog-ai-references",
       "schedule": "* * * * *"
     }
+  ],
+  "rewrites": [
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "admin.kpmvisuals.com"
+        }
+      ],
+      "destination": "/kpm-admin.html"
+    }
   ]
 }
