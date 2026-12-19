@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { getRedis } from "./redisClient.js";
 
 const DEMO_PIN_PREFIX = "visualizer:demo-pin:";
@@ -35,7 +36,7 @@ export function isValidDurationHours(value) {
 }
 
 export function createDemoPin() {
-  return String(Math.floor(100000 + Math.random() * 900000));
+  return String(randomInt(100000,1000000));
 }
 
 function isExpired(record) {
@@ -50,6 +51,17 @@ export async function saveDemoPin(record) {
     redis.sadd(DEMO_PIN_INDEX_KEY, record.pin)
   ]);
   return record;
+}
+
+export async function allocateDemoPin(record) {
+  const redis=getRedis(),ttl=Math.max(1,Math.ceil((Date.parse(record.expiresAt)-Date.now())/1000));
+  for(let i=0;i<20;i++){
+    const pin=createDemoPin(),candidate={...record,pin};
+    if(!await redis.set(pinKey(pin),candidate,{nx:true,ex:ttl}))continue;
+    await redis.sadd(DEMO_PIN_INDEX_KEY,pin);
+    return candidate;
+  }
+  throw new Error("Could not allocate a demo PIN. Try again.");
 }
 
 export async function getDemoPin(pin) {

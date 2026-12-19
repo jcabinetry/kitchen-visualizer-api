@@ -2,7 +2,7 @@
 // Never accept a browser-supplied URL, credential, or registered allowance.
 import {getRedis} from "./redisClient.js";
 import {randomUUID} from "node:crypto";
-import {cleanCompanyKey,getMonthKey,usageKey,limitEmailSentKey} from "./customerStore.js";
+import {cleanCompanyKey,getMonthKey,usageKey,limitEmailSentKey,getCustomer} from "./customerStore.js";
 const reserveScript=`
 local n=tonumber(redis.call('GET',KEYS[1]) or '0')
 redis.call('ZREMRANGEBYSCORE',KEYS[2],'-inf',ARGV[1])
@@ -20,7 +20,8 @@ export async function getGenerationQuota(body, {redis=getRedis(), now=new Date()
   // Links contain public customer identifiers, never credentials or allowances.
   const key=cleanCompanyKey(body?.companyKey);
   if(!key)return {ok:false,error:"A customer key is required."};
-  let account=await redis.get("customer:"+key)||await redis.get("visualizer:customer:"+key);
+  const isDemo=key.startsWith("kpm-demo-");
+  let account=isDemo?await getCustomer(key):await redis.get("customer:"+key)||await redis.get("visualizer:customer:"+key);
   if(typeof account==="string"){try{account=JSON.parse(account);}catch{account=null;}}
   if(!account||typeof account!=="object"||Array.isArray(account))return {ok:false,error:"Customer account not found."};
   if(account.companyKey&&cleanCompanyKey(account.companyKey)!==key)return {ok:false,error:"Customer account not found."};
@@ -29,7 +30,7 @@ export async function getGenerationQuota(body, {redis=getRedis(), now=new Date()
   const rawLimit=account.monthlyLimit??account.limit;
   const limit=typeof rawLimit==="number"||typeof rawLimit==="string"&&rawLimit.trim()!==""?Number(rawLimit):NaN;
   if(!Number.isSafeInteger(limit)||limit<0)return {ok:false,error:"No valid monthly allowance is configured. Contact your administrator."};
-  const month=getMonthKey(now);
+  const month=isDemo?account.demoQuotaMonth:getMonthKey(now);
   return {ok:true,key,limit,usedKey:usageKey(key,month),pendingKey:`visualizer:${key}:${month}:pending`,markerKey:limitEmailSentKey(key,month)};
 }
 export async function reserveGeneration(quota){

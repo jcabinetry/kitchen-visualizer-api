@@ -1,7 +1,7 @@
 import { requireAdmin } from "../_lib/adminAuth.js";
 import { setCorsHeaders } from "../_lib/cors.js";
 import {
-  createDemoPin,
+  allocateDemoPin,
   deactivateDemoPin,
   deleteDemoPin,
   isValidDurationHours,
@@ -34,6 +34,8 @@ export default async function handler(req, res) {
     if (req.method === "POST") {
       const durationHours = normalizeDurationHours(req.body?.durationHours);
       const companyName = cleanCompanyName(req.body?.companyName);
+      const previewLimit=Number(req.body?.previewLimit??10);
+      if(!Number.isSafeInteger(previewLimit)||previewLimit<1||previewLimit>100)return res.status(400).json({error:"Choose a demo preview limit from 1 to 100."});
 
       if (!isValidDurationHours(durationHours)) {
         return res.status(400).json({ error: "Choose a valid duration." });
@@ -41,16 +43,14 @@ export default async function handler(req, res) {
 
       const createdAt = new Date();
       const expiresAt = new Date(createdAt.getTime() + durationHours * 60 * 60 * 1000);
-      const demoPin = {
-        pin: createDemoPin(),
+      const demoPin = await allocateDemoPin({
         demoType: "all",
         companyName,
+        previewLimit,
         createdAt: createdAt.toISOString(),
         expiresAt: expiresAt.toISOString(),
         status: "active"
-      };
-
-      await saveDemoPin(demoPin);
+      });
       return res.status(200).json({ demoPin });
     }
 

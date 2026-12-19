@@ -1,3 +1,4 @@
+import { DEMO_ACCESS_PREFIX, resolveDemoAccess } from "./demoAccess.js";
 import { getRedis } from "./redisClient.js";
 
 const CUSTOMER_INDEX_KEY = "customers";
@@ -372,6 +373,14 @@ export async function listCustomers() {
 }
 
 export async function getCustomer(companyKey) {
+  const key=cleanCompanyKey(companyKey);
+  if(key.startsWith(DEMO_ACCESS_PREFIX)){
+    const access=await resolveDemoAccess(key);
+    if(!access)return null;
+    const base=await readCustomerByKey("demo");
+    if(!base||base.status!=="active")return null;
+    return {...base,...access,monthlyLimit:Math.min(base.monthlyLimit,access.monthlyLimit)};
+  }
   return readCustomerByKey(companyKey);
 }
 
