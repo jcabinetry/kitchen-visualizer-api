@@ -239,10 +239,10 @@
     const section=document.createElement("section");
     section.className="kpm-access";
     section.innerHTML='<h3>Visualizer Access</h3><p class="kpm-access-note">Copy a direct link for a customer or a Webador button; copy iframe code to embed it on a website.</p><div class="kpm-access-grid"></div><p class="kpm-access-feedback" role="status" aria-live="polite"></p>';
-    const grid=$(".kpm-access-grid",section),feedback=$(".kpm-access-feedback",section);
+    const grid=$(".kpm-access-grid",section),feedback=$(".kpm-access-feedback",section);grid.style.gridTemplateColumns="minmax(0,1fr)";
     const localKey=String(record.companyKey||"").trim();
     const norm=value=>String(value||"").trim().toLowerCase().replace(/[^a-z0-9]/g,"");
-    for(const product of ["cabinet","floor"]){
+    for(const product of [accessLocalProduct]){
       const config=accessProducts[product],local=product===accessLocalProduct;
       const box=document.createElement("div");box.className="kpm-access-product";
       box.innerHTML='<h4>'+safe(config.name)+'</h4><div class="kpm-access-status" role="status"></div>'+
