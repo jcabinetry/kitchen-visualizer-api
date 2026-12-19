@@ -26,6 +26,7 @@
   }
 
   function setupCustomerPanel(){
+    if($("#kpmCustomerEditor"))return true;
     const form=$("#customerForm");
     if(!form||form.dataset.collapsedReady)return false;
     const panel=form.closest("aside.panel");

@@ -23,6 +23,7 @@
     safeRun(function(){setupHeader(topbar);});
     safeRun(function(){setupDashboardCards();});
     setupQuickDrawer();
+    safeRun(setupProductLayout);
     safeRun(function(){setupBackToTop();});
     safeRun(function(){setupModalScrollLock();});
     safeRun(function(){setupSectionLabels();});
@@ -31,6 +32,47 @@
     setInterval(function(){safeRun(updatePremiumMetrics);},5000);
   }
 
+  function setupProductLayout(){
+    const shell=$("#adminShell"),summary=$(".summary-grid",shell),dialog=$("#kpmCustomerEditor"),form=$("#customerForm");
+    if(!shell||!summary||!dialog||!form||shell.dataset.kpmLayout)return;
+    shell.dataset.kpmLayout="1";
+    summary.classList.add("kpm-main-metrics");
+    const primary=new Set(["activeCustomers","monthlyRevenue","totalPreviews","grossProfit"]);
+    const more=document.createElement("details");more.className="kpm-more-metrics";
+    const label=document.createElement("summary");label.textContent="More business metrics";
+    const extra=document.createElement("div");extra.className="kpm-extra-metrics";
+    $all(".metric",summary).forEach(card=>{if(!primary.has($("strong",card)?.id))extra.append(card)});
+    more.append(label,extra);summary.after(more);
+    const panels={customers:$(".kpm-customer-panel"),demo:$(".demo-access-panel"),keys:$(".customer-keys-panel")};
+    window.kpmSelectAdminView=function(view,options={}){
+      if(!Object.hasOwn(panels,view))view="customers";
+      for(const [name,panel] of Object.entries(panels))if(panel)panel.hidden=name!==view;
+      $all("[data-kpm-view]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.kpmView===view)));
+      try{kpmHubSection=view}catch(_){}
+      if(options.scroll)window.scrollTo({top:0,behavior:"auto"});
+    };
+    $all("[data-kpm-view]").forEach(button=>button.addEventListener("click",()=>window.kpmSelectAdminView(button.dataset.kpmView,{scroll:true})));
+    $("#kpmCatalogNav").addEventListener("click",()=>$("#cvCatBtn")?.click());
+    $("#kpmSortCustomers").addEventListener("change",()=>renderRows());
+    const formGrid=$(".form-grid",form);
+    if(formGrid){
+      const groups=[["Company & contact",["companyKey","companyName","phone","email","city","websiteUrl","estimateUrl"]],["Subscription & usage",["monthlyPrice","monthlyLimit","plan","status"]],["Branding & customization",["logoUrl","primaryColor","secondaryColor","accentColor","backgroundColor","cardColor","ctaText"]],["Notes",["notes"]]];
+      const labels=$all("label",formGrid);
+      for(const [title,ids] of groups){const group=document.createElement("fieldset");group.className="kpm-form-group";const legend=document.createElement("legend");legend.textContent=title;group.append(legend);for(const id of ids){const node=document.getElementById(id)?.closest("label");if(node&&formGrid.contains(node))group.append(node)}if(group.children.length>1)formGrid.append(group)}
+      const unassigned=labels.filter(label=>label.parentElement===formGrid);if(unassigned.length){const group=document.createElement("fieldset");group.className="kpm-form-group";const legend=document.createElement("legend");legend.textContent="Additional settings";group.append(legend,...unassigned);formGrid.append(group)}
+      const catalogImport=$("#catalogLibraryList")?.closest(".catalog-box");
+      if(catalogImport){const details=document.createElement("details");details.className="kpm-form-detail";const sum=document.createElement("summary");sum.textContent="Import or manage catalog library";catalogImport.before(details);details.append(sum,catalogImport)}
+      const helper=$(".helper-box",form);if(helper){const details=document.createElement("details");details.className="kpm-form-detail";const sum=document.createElement("summary");sum.textContent="Legacy embed and key tools";helper.before(details);details.append(sum,helper)}
+    }
+    let dirty=false;
+    form.addEventListener("input",()=>{dirty=true});form.addEventListener("change",()=>{dirty=true});
+    window.kpmOpenEditor=function(){dirty=false;if(!dialog.open)dialog.showModal()};
+    window.kpmCloseEditor=function(force=false){if(!dialog.open)return true;if(dirty&&!force&&!window.confirm("Discard unsaved customer changes?"))return false;dialog.close();dirty=false;return true};
+    $("#kpmNewCustomer").addEventListener("click",()=>{if(dialog.open&&!window.kpmCloseEditor())return;$("#newButton")?.click();window.kpmOpenEditor()});
+    $("#kpmCloseEditor").addEventListener("click",()=>window.kpmCloseEditor());
+    dialog.addEventListener("cancel",event=>{event.preventDefault();window.kpmCloseEditor()});
+    try{window.kpmSelectAdminView(kpmHubSection)}catch(_){window.kpmSelectAdminView("customers")}
+  }
   function setupHeader(topbar){
     if($(".admin-header-tools",topbar))return;
     const month=$(".month-picker",topbar);
@@ -155,8 +197,7 @@
       function go(){
         const strong=$("strong",card);
         const id=strong&&strong.id;
-        const target=$(targets[id]||".customer-list");
-        if(target)target.scrollIntoView({behavior:"smooth",block:"start"});
+        if(id==="manufacturerCatalogsMetric"){$("#cvCatBtn")?.click();return}if(window.kpmSelectAdminView)window.kpmSelectAdminView(id==="activeDemoPinsMetric"?"demo":"customers");const target=$(targets[id]||".customer-list");if(target)target.scrollIntoView({behavior:"smooth",block:"start"});
       }
       card.addEventListener("click",go);
       card.addEventListener("keydown",function(event){if(event.key==="Enter"||event.key===" "){event.preventDefault();go();}});
@@ -176,10 +217,10 @@
     const rows=$("#customerRows");
     if(!rows)return;
     rows.addEventListener("click",function(event){
-      const workspace=event.target.closest('button[data-action="workspace"]');
+      const workspace=event.target.closest('button[data-action="workspace"],button[data-action="visualizer-access"]');
       if(!workspace)return;
       const card=workspace.closest(".customer-card");
-      if(card)openQuickDrawer(card);
+      if(card)openQuickDrawer(card,workspace.dataset.action==="visualizer-access"?"access":"overview");
     });
     addWorkspaceButtons();
     const observer=new MutationObserver(addWorkspaceButtons);
@@ -291,7 +332,7 @@
       }));
       $all("[data-demo]",box).forEach(button=>button.addEventListener("click",()=>accessCopy(config.origin+"/"+config.demo[button.dataset.demo],feedback)));
       $("[data-demo-admin]",box).addEventListener("click",()=>{
-        if(local){closeQuickDrawer();const name=$("#demoCompanyName");if(name)name.value=record.companyName||localKey;const panel=$(".demo-access-panel");if(panel)panel.scrollIntoView({behavior:"smooth",block:"start"});else window.open(config.origin+"/admin","_blank","noopener");}
+        if(local){closeQuickDrawer();const name=$("#demoCompanyName");if(name)name.value=record.companyName||localKey;const panel=$(".demo-access-panel");if(window.kpmSelectAdminView)window.kpmSelectAdminView("demo");if(panel)panel.scrollIntoView({behavior:"smooth",block:"start"});else window.open(config.origin+"/admin","_blank","noopener");}
         else window.open(config.origin+"/admin","_blank","noopener");
       });
     }
@@ -299,17 +340,17 @@
   }
   function addWorkspaceButtons(){
     $all("#customerRows .customer-card").forEach(function(card){
-      card.removeAttribute("tabindex");card.removeAttribute("role");card.removeAttribute("aria-label");
-      if($(".kpm-access",card))return;
+      if(card.dataset.kpmCompactReady)return;
       const actions=$(".row-actions",card),key=text(".company-name small",card),record=customerRecord(key);
       if(!actions||!key||!record)return;
-      const access=buildVisualizerAccess(record);
+      card.dataset.kpmCompactReady="1";card.classList.add("kpm-compact-card");
+      const controls=document.createElement("div");controls.className="kpm-row-controls";
       const management=document.createElement("details");management.className="kpm-account-management";
-      management.innerHTML="<summary>Account management</summary>";
-      $all('button[data-action^="copy-"]',actions).forEach(button=>{if(button.dataset.action!=="copy-key")button.remove();});
-      const workspace=document.createElement("button");workspace.className="primary";workspace.type="button";workspace.dataset.action="workspace";workspace.dataset.key=key;workspace.textContent="Workspace";
-      actions.insertBefore(workspace,actions.firstChild);
-      actions.before(access,management);management.appendChild(actions);
+      management.innerHTML="<summary>More account actions</summary>";
+      $all('button[data-action^="copy-"]',actions).forEach(button=>{if(button.dataset.action!=="copy-key")button.remove()});
+      function action(name,label,cls){const button=document.createElement("button");button.className=cls;button.type="button";button.dataset.action=name;button.dataset.key=key;button.textContent=label;return button}
+      controls.append(action("workspace","Manage customer","primary"),action("visualizer-access","Visualizer access","link-button"),management);
+      actions.before(controls);management.append(actions);
     });
   }
 
@@ -482,6 +523,28 @@
     return '<section class="admin-workspace-card admin-workspace-editable" data-workspace-section="'+safe(section.id)+'"><div class="admin-workspace-section-head"><h3>'+safe(section.title)+'</h3>'+(editing?'':'<button class="neutral" type="button" data-workspace-edit="'+safe(section.id)+'">Edit</button>')+'</div>'+(editing?'<div class="admin-workspace-form">'+section.fields.map(function(field){return renderWorkspaceField(section,field,record,true);}).join('')+'</div><div class="admin-workspace-save-row"><button class="primary" type="button" data-workspace-save="'+safe(section.id)+'" '+(workspaceState.saving?'disabled':'')+'>Save Changes</button><button class="neutral" type="button" data-workspace-cancel="1" '+(workspaceState.saving?'disabled':'')+'>Cancel</button></div>':'<div class="admin-workspace-grid">'+section.fields.map(function(field){return renderWorkspaceField(section,field,record,false);}).join('')+'</div>')+feedback+'</section>';
   }
 
+  function organizeWorkspace(content){
+    const body=$(".admin-workspace-body",content);if(!body)return;
+    const groups=[["overview","Overview"],["access","Visualizer access"],["billing","Subscription & usage"],["catalogs","Catalogs"],["branding","Customization"],["account","Account management"]];
+    const panes={};const nav=document.createElement("nav");nav.className="kpm-workspace-tabs";nav.setAttribute("aria-label","Customer workspace sections");
+    const mapping={company:"overview",contact:"overview",address:"overview",billing:"billing",branding:"branding",proposal:"branding",crm:"account",support:"account",notes:"account"};
+    for(const [id,label] of groups){const b=document.createElement("button");b.type="button";b.dataset.kpmWorkspaceTab=id;b.textContent=label;b.setAttribute("aria-selected","false");b.setAttribute("role","tab");nav.append(b);const pane=document.createElement("section");pane.className="kpm-workspace-pane";pane.dataset.kpmWorkspacePane=id;pane.setAttribute("role","tabpanel");pane.setAttribute("aria-label",label);pane.hidden=true;panes[id]=pane}
+    nav.setAttribute("role","tablist");
+    const oldNodes=Array.from(body.children);
+    for(const node of oldNodes){
+      let id=node.dataset.workspaceSection?mapping[node.dataset.workspaceSection]:"";
+      if(node.classList.contains("kpm-access"))id="access";
+      else if(node.classList.contains("admin-workspace-profile"))id="overview";
+      else if(!id){const heading=$("h3",node)?.textContent.trim();if(heading==="Usage")id="billing";if(heading==="Catalogs")id="catalogs";if(heading==="Demo Access")id="account";if(heading==="Recent Activity"){node.remove();continue}}
+      (panes[id]||panes.overview).append(node);
+    }
+    const catalogPane=panes.catalogs;const assign=document.createElement("button");assign.type="button";assign.className="primary";assign.id="workspaceAssignCatalogs";assign.textContent="Edit assigned catalogs";catalogPane.append(assign);
+    const quick=$(".admin-workspace-quick",content);if(quick)panes.account.append(quick);
+    body.replaceChildren(...groups.map(([id])=>panes[id]));body.before(nav);
+    function select(id){if(!panes[id])id="overview";workspaceState.tab=id;for(const [key,pane] of Object.entries(panes))pane.hidden=key!==id;$all("[data-kpm-workspace-tab]",nav).forEach(b=>b.setAttribute("aria-selected",String(b.dataset.kpmWorkspaceTab===id)))}
+    nav.addEventListener("click",e=>{const b=e.target.closest("[data-kpm-workspace-tab]");if(!b||workspaceState.saving)return;const target=b.dataset.kpmWorkspaceTab;if(workspaceState.editing&&target!==workspaceState.tab){if(!window.confirm("Discard unsaved section changes?"))return;workspaceState.editing="";workspaceState.tab=target;renderWorkspace(workspaceState.record,workspaceState.card);return}select(target)});
+    select(workspaceState.tab||"overview");
+  }
   function renderWorkspace(record,card){
     const drawer=$("#adminQuickDrawer");
     const content=$("#adminQuickContent");
@@ -502,6 +565,7 @@
     if(quick){$all("[data-workspace-copy]",quick).forEach(b=>b.remove());const management=document.createElement("details");management.className="kpm-account-management";management.innerHTML="<summary>Account management</summary>";quick.before(management);management.appendChild(quick);}
     const body=$(".admin-workspace-body",content);
     if(body)body.prepend(buildVisualizerAccess(record));
+    organizeWorkspace(content);
     bindWorkspaceActions(record);
     drawer.classList.add("active");
     document.body.classList.add("modal-lock");
@@ -519,6 +583,7 @@
       if(edit){workspaceState.editing=edit.dataset.workspaceEdit;workspaceState.message="";renderWorkspace(workspaceState.record,workspaceState.card);return;}
       if(cancel){workspaceState.editing="";workspaceState.message="";renderWorkspace(workspaceState.record,workspaceState.card);return;}
       if(save){saveWorkspaceSection(save.dataset.workspaceSave);return;}
+      if(event.target.closest("#workspaceAssignCatalogs")){if(typeof editCustomer==="function")editCustomer(key);closeQuickDrawer();setTimeout(()=>$("#customerCatalogList")?.scrollIntoView({block:"center"}),80);return;}
       if(event.target.closest("#workspaceOpenCatalogs")){const button=$("#cvCatBtn");if(button)button.click();return;}
       if(event.target.closest("#workspaceOpenDemo")){scrollWorkspaceTarget(".demo-access-panel");return;}
       if(event.target.closest("#workspaceViewDemoPins")){const toggle=$("#activeDemoPins")&&$("#activeDemoPins").previousElementSibling;if(toggle&&toggle.classList.contains("admin-list-toggle")&&!toggle.classList.contains("open"))toggle.click();scrollWorkspaceTarget(".demo-access-panel");return;}
@@ -536,7 +601,7 @@
 
   function scrollWorkspaceTarget(selector){
     const target=$(selector);
-    if(target){closeQuickDrawer();target.scrollIntoView({behavior:"smooth",block:"start"});}
+    if(target){closeQuickDrawer();if(window.kpmSelectAdminView&&selector===".demo-access-panel")window.kpmSelectAdminView("demo");target.scrollIntoView({behavior:"smooth",block:"start"});}
   }
 
   async function saveWorkspaceSection(sectionId){
@@ -567,10 +632,10 @@
     }
   }
 
-  function openQuickDrawer(card){
+  function openQuickDrawer(card,tab="overview"){
     const key=text(".company-name small",card);
     const record=customerRecord(key)||{companyKey:key,companyName:text(".company-name b",card)};
-    workspaceState={key,record,card,editing:"",saving:false,message:"",error:false};
+    workspaceState={key,record,card,tab,editing:"",saving:false,message:"",error:false};
     renderWorkspace(record,card);
   }
   function closeQuickDrawer(){
