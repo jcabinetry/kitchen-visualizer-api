@@ -11,6 +11,16 @@
       "has": [
         {
           "type": "host",
+          "value": "demo.kpmvisuals.com"
+        }
+      ],
+      "destination": "/demo-portal.html"
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
           "value": "admin.kpmvisuals.com"
         }
       ],
