@@ -1,0 +1,54 @@
+import {createHash,createCipheriv,createDecipheriv,randomBytes} from "node:crypto";
+import {getRedis} from "../_lib/redisClient.js";
+// Hashes identify the exact original files. No PDF bytes are stored in Git.
+const docs=[{"id":"terms","name":"01_Terms_of_Service.pdf","size":32920,"sha":"4ebc2df53ac830a9a965bd1bbeb12f1895254b572b5fa5c9df11df69385eac51"},{"id":"privacy","name":"02_Privacy_and_Photo_Policy.pdf","size":30337,"sha":"1ca3aabb86af793164827f5269e5816ab1da0b282a601017cf707af9cb277ae1"},{"id":"subscription","name":"03_Subscription_Order_and_Cancellation.pdf","size":29749,"sha":"2cefc9c9e39ac8400ba38aa8d1fa289ee94779260c43a6af615e038a422eafed"},{"id":"sales","name":"04_Sales_Representative_Agreement.pdf","size":29970,"sha":"2e47a42fb4654bd4330d39bc101c33693e070f21884ce0b205e4ee971abe0993"},{"id":"packet","name":"KPM_Customer_DocuSign_Packet.pdf","size":41014,"sha":"17fec481517507cbd7a420654881686acb29e9e66d64317f40d244133762d28d"}];
+const origins=new Set(["https://admin.kpmvisuals.com","https://showroom.kpmvisuals.com","https://kitchen-visualizer-api.vercel.app"]);
+const storage=id=>"kpm:owner-legal:v1:"+id;
+const sha=b=>createHash("sha256").update(b).digest("hex");
+function ownerToken(req){
+ const match=String(req.headers.authorization||"").match(/^Bearer ([A-Za-z0-9_-]{43})$/);
+ if(match)return match[1];
+ const cookie=String(req.headers.cookie||"").split(/;\s*/).find(s=>s.startsWith("__Host-kpm_owner="))?.slice("__Host-kpm_owner=".length)||"";
+ return /^[A-Za-z0-9_-]{43}$/.test(cookie)?cookie:"";
+}
+function decrypt(r,doc,key){
+ const c=createDecipheriv("aes-256-gcm",key,Buffer.from(r.iv,"base64"));c.setAAD(Buffer.from(doc.name));c.setAuthTag(Buffer.from(r.tag,"base64"));
+ const bytes=Buffer.concat([c.update(Buffer.from(r.data,"base64")),c.final()]);
+ if(bytes.length!==doc.size||sha(bytes)!==doc.sha)throw Error("Document integrity failure.");
+ return bytes;
+}
+export default async function handler(req,res){
+ res.setHeader("Cache-Control","private, no-store, max-age=0");res.setHeader("Pragma","no-cache");res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("X-Robots-Tag","noindex, nofollow");
+ if(req.method!=="POST")return res.status(405).json({error:"Method not allowed."});
+ if(!origins.has(req.headers.origin)||!String(req.headers["content-type"]||"").startsWith("application/json"))return res.status(403).json({error:"Invalid request origin."});
+ try{
+  const token=ownerToken(req);if(!token)return res.status(401).json({error:"Owner sign-in required."});
+  const db=getRedis(),session=await db.get("kpm:owner-hub:v1:session:"+sha(token));
+  if(!session?.sid||!(session.expiresAt>Date.now()))return res.status(401).json({error:"Owner session expired."});
+  let body;try{body=typeof req.body==="string"?JSON.parse(req.body):req.body||{}}catch{return res.status(400).json({error:"Invalid request."})}
+  const hex=process.env.KPM_LEGAL_DOCS_KEY_V1||"";
+  if(!/^[0-9a-f]{64}$/.test(hex))return res.status(503).json({error:"Private document storage is not configured."});
+  const key=Buffer.from(hex,"hex"), action=body?.action;
+  if(action==="list"){
+   const records=await Promise.all(docs.map(async doc=>{const record=await db.get(storage(doc.id));if(!record)return {id:doc.id,stored:false};try{decrypt(record,doc,key);return {id:doc.id,stored:true}}catch{return {id:doc.id,stored:false,error:true}}}));
+   return res.json({documents:records});
+  }
+  if(action==="upload"){
+   const encoded=body.data;
+   if(typeof encoded!=="string"||encoded.length>60000||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))return res.status(400).json({error:"Select an original KPM PDF (maximum 45 KB)."});
+   const bytes=Buffer.from(encoded,"base64");
+   const doc=docs.find(d=>d.size===bytes.length&&d.sha===sha(bytes));
+   if(!doc||bytes.subarray(0,5).toString()!=="%PDF-")return res.status(400).json({error:"This file does not match one of the five original KPM PDFs."});
+   const iv=randomBytes(12),c=createCipheriv("aes-256-gcm",key,iv);c.setAAD(Buffer.from(doc.name));const data=Buffer.concat([c.update(bytes),c.final()]);const record={iv:iv.toString("base64"),tag:c.getAuthTag().toString("base64"),data:data.toString("base64")};
+   // Identical source bytes only; safe to repair a corrupt copy with the original PDF.
+   await db.set(storage(doc.id),record);
+   const saved=await db.get(storage(doc.id));decrypt(saved,doc,key);
+   return res.json({stored:true,id:doc.id,name:doc.name});
+  }
+  if(action!=="download")return res.status(400).json({error:"Invalid action."});
+  const doc=docs.find(d=>d.id===body.id);if(!doc)return res.status(404).json({error:"Document not found."});
+  const record=await db.get(storage(doc.id));if(!record)return res.status(404).json({error:"Upload the original PDF first."});
+  const bytes=decrypt(record,doc,key);
+  res.setHeader("Content-Type","application/pdf");res.setHeader("Content-Disposition",'attachment; filename="'+doc.name+'"');res.setHeader("Content-Length",String(bytes.length));return res.status(200).send(bytes);
+ }catch{return res.status(503).json({error:"Private document storage is temporarily unavailable."})}
+}
