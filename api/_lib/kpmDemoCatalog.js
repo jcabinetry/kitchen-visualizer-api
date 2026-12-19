@@ -1,4 +1,5 @@
 import { deflateSync } from "node:zlib";
+import { demoDoorPhotos } from "./kpmDemoDoorPhotos.js";
 // Original illustrative demo swatches (not supplier photographs or calibrated material samples).
 const crcTable=Array.from({length:256},(_,n)=>{let c=n;for(let i=0;i<8;i++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0});
 function pngChunk(type,data){const name=Buffer.from(type),len=Buffer.alloc(4),crc=Buffer.alloc(4);len.writeUInt32BE(data.length);let c=0xffffffff;for(const b of Buffer.concat([name,data]))c=crcTable[(c^b)&255]^(c>>>8);crc.writeUInt32BE((c^0xffffffff)>>>0);return Buffer.concat([len,name,data,crc])}
@@ -54,7 +55,7 @@ const STYLES=[
  ["Vertical Grain Slab","flat-grain","Flat slab with continuous vertical wood grain.","slab"],
  ["Fluted Slab","fluted","Flat slab with regular narrow vertical flutes.","slab"]
 ];
-function door(row){const [label,kind,desc,construction]=row;const image=doorPreview(kind),drawerImage=doorPreview(kind==="arch"?"raised":kind,true);return{id:slug(label),label,name:label,value:label+" cabinet door",desc,description:desc,image,thumbnail:image,drawerImage,doorConstructionType:construction,drawerConstructionType:construction,doorProfileDescription:desc,drawerProfileDescription:kind==="arch"?"Rectangular raised-panel drawer front.":desc.replace("door","drawer front"),doorProfileMustAvoid:"Do not invent different frame, panel or trim details.",drawerProfileMustAvoid:"Preserve the selected drawer-front construction."}}
+function door(row){const [label,kind,desc,construction]=row;const image=demoDoorPhotos[kind].door,drawerImage=demoDoorPhotos[kind].drawer;return{id:slug(label),label,name:label,value:label+" cabinet door",desc,description:desc,image,thumbnail:image,drawerImage,doorConstructionType:construction,drawerConstructionType:construction,doorProfileDescription:desc,drawerProfileDescription:kind==="arch"?"Rectangular raised-panel drawer front.":kind==="flat-grain"?"Flat slab drawer front with continuous horizontal natural wood grain.":desc.replace("door","drawer front"),doorProfileMustAvoid:"Do not invent different frame, panel or trim details.",drawerProfileMustAvoid:"Preserve the selected drawer-front construction."}}
 let cache;
 export function getDemoCatalog(){
  if(cache)return cache;
@@ -65,5 +66,21 @@ export function getDemoCatalog(){
  {id:"natural-wood",name:"Natural Wood",doors:doors.filter(d=>!["fluted-slab"].includes(d.id)),finishes:finishes(WOOD,true)},
  {id:"modern-surfaces",name:"Modern Surfaces",doors:doors.filter(d=>["modern-slab","vertical-grain-slab","fluted-slab","slim-shaker"].includes(d.id)),finishes:finishes(MODERN)}
  ];
- cache={catalogId:DEMO_CATALOG_ID,name:"KPM Cabinet Demo Collection",status:"active",sourceType:"illustrative-demo",version:"1.0",notes:"Original illustrative sample colors and door profile sketches; not manufacturer products. Confirm physical samples.",manufacturers:[{id:DEMO_CATALOG_ID,name:"KPM Demo Cabinet Collection",lines}]};return cache;
+ cache={catalogId:DEMO_CATALOG_ID,name:"KPM Cabinet Demo Collection",status:"active",sourceType:"illustrative-demo",version:"1.1",notes:"Original illustrative sample colors and photorealistic AI-generated cabinet door and drawer-front images; not manufacturer products. Confirm physical samples.",manufacturers:[{id:DEMO_CATALOG_ID,name:"KPM Demo Cabinet Collection",lines}]};return cache;
+}
+
+// Upgrade only untouched default profile sketches in saved copies. Never replace a custom upload or an AI reference.
+let legacyPhotos;
+export function refreshDemoDoorPhotos(catalog){
+ if(catalog?.catalogId!==DEMO_CATALOG_ID)return catalog;
+ legacyPhotos ||= Object.fromEntries(STYLES.map(([label,kind])=>[slug(label),{kind,door:doorPreview(kind),drawer:doorPreview(kind==="arch"?"raised":kind,true)}]));
+ let changed=false;
+ const manufacturers=(catalog.manufacturers||[]).map(m=>({...m,lines:(m.lines||[]).map(l=>({...l,doors:(l.doors||[]).map(d=>{
+   const old=legacyPhotos[d.id];if(!old)return d;
+   const photos=demoDoorPhotos[old.kind],next={...d};
+   if((d.image||d.thumbnail)===old.door){next.image=photos.door;next.thumbnail=photos.door;changed=true;}
+   if((d.drawerImage||d.drawerThumbnail)===old.drawer){next.drawerImage=photos.drawer;next.drawerThumbnail=photos.drawer;if(old.kind==="flat-grain")next.drawerProfileDescription="Flat slab drawer front with continuous horizontal natural wood grain.";changed=true;}
+   return next;
+ })}))}));
+ return changed?{...catalog,manufacturers}:catalog;
 }

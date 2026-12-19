@@ -1,5 +1,5 @@
 import { getRedis } from "./redisClient.js";
-import { DEMO_CATALOG_ID, getDemoCatalog } from "./kpmDemoCatalog.js";
+import { DEMO_CATALOG_ID, getDemoCatalog, refreshDemoDoorPhotos } from "./kpmDemoCatalog.js";
 
 const CATALOG_INDEX_KEY = "visualizer:catalogs:index";
 const CATALOG_VERSION_PREFIX = "visualizer:catalog:versions:";
@@ -102,7 +102,8 @@ export async function getCatalog(catalogId) {
   if (!safeId) return null;
   const raw = await redis.get(catalogKey(safeId));
   if (!raw) return safeId === DEMO_CATALOG_ID ? getDemoCatalog() : null;
-  return normalizeCatalog(raw, { catalogId: safeId });
+  const catalog = normalizeCatalog(raw, { catalogId: safeId });
+  return safeId === DEMO_CATALOG_ID ? refreshDemoDoorPhotos(catalog) : catalog;
 }
 
 export async function saveCatalog(input) {
