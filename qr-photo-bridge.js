@@ -24,6 +24,9 @@
     .kpm-phone-instructions{margin:0 auto 8px;max-width:400px;font-size:14px;color:#344054}
     .kpm-phone-status{margin:10px 0 0;font-size:13px;color:#344054;min-height:20px;overflow-wrap:anywhere}
     .kpm-phone-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:12px}
+    .kpm-phone-upload.kpm-phone-received .kpm-phone-instructions,.kpm-phone-upload.kpm-phone-received .kpm-phone-cancel,.kpm-phone-upload.kpm-phone-received .kpm-phone-copy small{display:none!important}
+    .kpm-phone-upload.kpm-phone-received .kpm-phone-expanded{margin:8px 0 0;padding:0;border:0;text-align:left}
+    .kpm-phone-upload.kpm-phone-received .kpm-phone-status{margin:0;min-height:0;color:#286245}
     @media(max-width:540px){.kpm-phone-start{width:100%}.kpm-phone-row{align-items:stretch}.kpm-phone-expanded{padding:10px 0}.kpm-phone-actions>*{flex:1}}
   `;
   document.head.appendChild(style);
@@ -52,6 +55,7 @@
   function clearTimer(){if(timer!==null)clearTimeout(timer);timer=null;}
   function release(record){if(record)rpc({action:"close",session:record.session,token:record.desktopToken}).catch(()=>{});}
   function reset(show=false){
+    panel.classList.remove("kpm-phone-received");
     serial++;clearTimer();
     const record=active;active=null;release(record);
     expanded.hidden=!show;image.hidden=true;image.removeAttribute("src");actions.hidden=true;link.removeAttribute("href");
@@ -77,7 +81,8 @@
     try{input.files=dt.files;input.dispatchEvent(new Event("change",{bubbles:true}));}
     finally{injecting=false;}
     reset(true);
-    status.textContent="Photo received. Continue your design above.";
+    panel.classList.add("kpm-phone-received");
+    status.textContent="Photo received. Ready to continue.";
     startBtn.textContent="Upload another photo";
     cancel.textContent="Done";
   }
