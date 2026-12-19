@@ -1,3 +1,4 @@
+import { requireAdmin as sharedAdmin } from "./_lib/adminAuth.js";
 export const config = {
   maxDuration: 300,
   api: {
@@ -9,14 +10,7 @@ export const config = {
 
 import { setCorsHeaders } from "./_lib/cors.js";
 
-function requireAdmin(req, res) {
-  const required = process.env.ADMIN_API_TOKEN || process.env.ADMIN_TOKEN || "";
-  if (!required) return true;
-  const supplied = req.headers["x-admin-token"] || req.headers.authorization?.replace(/^Bearer\s+/i, "");
-  if (supplied === required) return true;
-  res.status(401).json({ error: "Unauthorized." });
-  return false;
-}
+function requireAdmin(req,res){return sharedAdmin(req,res)}
 
 function stripDataUrl(dataUrl) {
   if (!dataUrl || typeof dataUrl !== "string") return "";

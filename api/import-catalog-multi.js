@@ -1,7 +1,8 @@
+import { requireAdmin as sharedAdmin } from "./_lib/adminAuth.js";
 import { setCorsHeaders } from "./_lib/cors.js";
 import { saveCatalog } from "./_lib/catalogStore.js";
 const clean=v=>String(v||"").toLowerCase().trim().replace(/[^a-z0-9]+/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,"");
-function auth(req,res){const t=process.env.ADMIN_API_TOKEN||process.env.ADMIN_TOKEN||"";if(!t)return true;const s=req.headers["x-admin-token"]||req.headers.authorization?.replace(/^Bearer\s+/i,"");if(s===t)return true;res.status(401).json({error:"Unauthorized."});return false;}
+function auth(req,res){return sharedAdmin(req,res)}
 function sources(body){const joined=[body.sourceUrl,body.catalogUrl,body.url,body.sourceUrls].flat().filter(Boolean).join("\n");return Array.from(new Set(joined.split(/\n+/).map(x=>x.trim()).filter(Boolean)));}
 function option(name,brand,type){return{id:clean(name),label:name,value:brand+" "+name+" "+type,image:"",swatch:"",thumbnail:"",desc:type};}
 function buildLines(name,urls){const hay=(name+" "+urls.join(" ")).toLowerCase();const finishes=["White Paint","Off White Paint","Light Gray Paint","Navy Paint","Black Paint","Natural Maple","Natural White Oak","Natural Cherry","Stone Gray","Burlap","Flagstone"].map(x=>option(x,name,"cabinet finish"));if(hay.includes("aristo")){return[{id:"door-selection-guide",name:"Door Selection Guide",description:"Door and finish catalog sources imported together.",doors:["Benton","Brellin","Briarcliff II","Durham","Ellis","Glyn","Lillian","Maddox","Quill","Sinclair","Teagan","Winstead"].map(x=>option(x,name,"cabinet door style")),finishes,species:["Birch","Maple","Oak","Thermofoil","PureStyle"]}];}

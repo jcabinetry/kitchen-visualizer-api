@@ -1,3 +1,4 @@
+import { requireAdmin as sharedAdmin } from "./_lib/adminAuth.js";
 import { setCorsHeaders } from "./_lib/cors.js";
 import { saveCatalog } from "./_lib/catalogStore.js";
 import pdfParse from "pdf-parse";
@@ -5,7 +6,7 @@ import pdfParse from "pdf-parse";
 const MAX_TEXT = 120000;
 
 function slug(v){return String(v||"").toLowerCase().trim().replace(/[^a-z0-9]+/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,"").slice(0,90)}
-function admin(req,res){const t=process.env.ADMIN_API_TOKEN||process.env.ADMIN_TOKEN||"";if(!t)return true;const s=req.headers["x-admin-token"]||req.headers.authorization?.replace(/^Bearer\s+/i,"");if(s===t)return true;res.status(401).json({error:"Unauthorized."});return false}
+function admin(req,res){return sharedAdmin(req,res)}
 function urls(body={}){return Array.from(new Set([body.sourceUrl,body.catalogUrl,body.url,body.sourceUrls].flat().filter(Boolean).join("\n").split(/\n+/).map(x=>x.trim()).filter(Boolean)))}
 function widenDirect(url){try{const u=new URL(url);const m=u.pathname.match(/\/view\/pdf\/([^/]+)\/([^?#]+\.pdf)/i);if(m&&u.hostname.includes("widen.net")){return `${u.origin}/content/${m[1]}/original/${m[2]}?download=true${u.searchParams.get("u")?"&u="+encodeURIComponent(u.searchParams.get("u")):""}`}return url}catch{return url}}
 function stripHtml(html){return String(html||"").replace(/<script[\s\S]*?<\/script>/gi," ").replace(/<style[\s\S]*?<\/style>/gi," ").replace(/<[^>]+>/g," ").replace(/\s+/g," ").trim()}

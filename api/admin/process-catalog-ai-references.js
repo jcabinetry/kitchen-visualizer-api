@@ -1,3 +1,4 @@
+import { isHubAccess } from "../_lib/hubAccess.js";
 import { setCorsHeaders } from "../_lib/cors.js";
 import { getCatalog } from "../_lib/catalogStore.js";
 import { enqueueMissingCatalogAiReferenceJobs, processCatalogAiReferenceJobs } from "../_lib/catalogAiReferenceQueue.js";
@@ -15,7 +16,7 @@ function requireRunner(req, res) {
 
   if (isCron) return true;
   if (cronSecret && supplied === cronSecret) return true;
-  if (required && supplied === required) return true;
+  if ((required && supplied === required) || isHubAccess(supplied)) return true;
 
   res.status(401).json({ error: "Unauthorized." });
   return false;

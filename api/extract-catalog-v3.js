@@ -1,3 +1,4 @@
+import { requireAdmin as sharedAdmin } from "./_lib/adminAuth.js";
 import { setCorsHeaders } from "./_lib/cors.js";
 import { saveCatalog, cleanCatalogId } from "./_lib/catalogStore.js";
 
@@ -5,14 +6,7 @@ function slug(value) {
   return String(value || "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 90);
 }
 
-function requireAdmin(req, res) {
-  const required = process.env.ADMIN_API_TOKEN || process.env.ADMIN_TOKEN || "";
-  if (!required) return true;
-  const supplied = req.headers["x-admin-token"] || req.headers.authorization?.replace(/^Bearer\s+/i, "");
-  if (supplied === required) return true;
-  res.status(401).json({ error: "Unauthorized." });
-  return false;
-}
+function requireAdmin(req,res){return sharedAdmin(req,res)}
 
 function sourceUrls(body = {}) {
   const joined = [body.sourceUrl, body.catalogUrl, body.url, body.sourceUrls].flat().filter(Boolean).join("\n");

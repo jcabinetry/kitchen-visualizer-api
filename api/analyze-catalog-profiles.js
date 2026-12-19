@@ -1,17 +1,11 @@
+import { requireAdmin as sharedAdmin } from "./_lib/adminAuth.js";
 import { setCorsHeaders } from "./_lib/cors.js";
 
 export const config = { api: { bodyParser: { sizeLimit: "20mb" } } };
 
 const ANALYSIS_VERSION = "profile-v1";
 
-function admin(req, res) {
-  const expected = process.env.ADMIN_API_TOKEN || process.env.ADMIN_TOKEN || "";
-  if (!expected) return true;
-  const supplied = req.headers["x-admin-token"] || String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-  if (supplied === expected) return true;
-  res.status(401).json({ error: "Unauthorized." });
-  return false;
-}
+function admin(req,res){return sharedAdmin(req,res)}
 
 function validImage(value) {
   return typeof value === "string" && /^data:image\/(png|jpe?g|webp);base64,/i.test(value);

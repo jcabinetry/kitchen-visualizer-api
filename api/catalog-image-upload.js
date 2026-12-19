@@ -1,14 +1,8 @@
+import { requireAdmin as sharedAdmin } from "./_lib/adminAuth.js";
 import { setCorsHeaders } from "./_lib/cors.js";
 import { saveRemoteCatalogImageAsset } from "./_lib/blobStore.js";
 
-function ok(req, res) {
-  const token = process.env.ADMIN_API_TOKEN || process.env.ADMIN_TOKEN || "";
-  if (!token) return true;
-  const supplied = req.headers["x-admin-token"] || "";
-  if (supplied === token) return true;
-  res.status(401).json({ error: "Unauthorized." });
-  return false;
-}
+function ok(req,res){return sharedAdmin(req,res)}
 
 export default async function handler(req, res) {
   if (setCorsHeaders(req, res, "POST, OPTIONS")) return;

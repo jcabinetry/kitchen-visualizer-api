@@ -1,9 +1,10 @@
+import { requireAdmin as sharedAdmin } from "./_lib/adminAuth.js";
 import { setCorsHeaders } from "./_lib/cors.js";
 import { saveCatalog, cleanCatalogId } from "./_lib/catalogStore.js";
 import pdfParse from "pdf-parse";
 
 function slug(v){return String(v||"").toLowerCase().trim().replace(/[^a-z0-9]+/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,"").slice(0,90)}
-function admin(req,res){const t=process.env.ADMIN_API_TOKEN||process.env.ADMIN_TOKEN||"";if(!t)return true;const s=req.headers["x-admin-token"]||req.headers.authorization?.replace(/^Bearer\s+/i,"");if(s===t)return true;res.status(401).json({error:"Unauthorized."});return false}
+function admin(req,res){return sharedAdmin(req,res)}
 function pdfBuffer(v){return Buffer.from(String(v||"").replace(/^data:application\/pdf;base64,/,""),"base64")}
 function json(text){const raw=String(text||"").trim();try{return JSON.parse(raw)}catch(e){}const m=raw.match(/\{[\s\S]*\}/);if(!m)throw new Error("AI did not return JSON.");return JSON.parse(m[0])}
 function responseText(data){if(data?.output_text)return data.output_text;const parts=[];(data?.output||[]).forEach(o=>(o.content||[]).forEach(c=>{if(typeof c.text==="string")parts.push(c.text);if(typeof c.output_text==="string")parts.push(c.output_text)}));return parts.join("\n")||JSON.stringify(data)}

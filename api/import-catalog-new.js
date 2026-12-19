@@ -1,7 +1,8 @@
+import { requireAdmin as sharedAdmin } from "./_lib/adminAuth.js";
 import { setCorsHeaders } from "./_lib/cors.js";
 import { saveCatalog } from "./_lib/catalogStore.js";
 const slug=v=>String(v||"").toLowerCase().trim().replace(/[^a-z0-9]+/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,"");
-function ok(req,res){const t=process.env.ADMIN_API_TOKEN||process.env.ADMIN_TOKEN||"";if(!t)return true;const s=req.headers["x-admin-token"]||req.headers.authorization?.replace(/^Bearer\s+/i,"");if(s===t)return true;res.status(401).json({error:"Unauthorized."});return false}
+function ok(req,res){return sharedAdmin(req,res)}
 const door=(n,b,x="Cabinet door style")=>({id:slug(n),label:n,value:b+" "+n+" cabinet door style",image:"",swatch:"",desc:x});
 const finish=(n,b,x="Cabinet finish")=>({id:slug(n),label:n,value:b+" "+n+" cabinet finish",image:"",swatch:"",desc:x});
 function pending(){return[{id:"import-pending",name:"Import Pending",description:"Catalog saved. Extraction will add real lines.",doors:[],finishes:[],species:[]}]}
