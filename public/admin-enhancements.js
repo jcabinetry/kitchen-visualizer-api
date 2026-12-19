@@ -15,11 +15,6 @@
     else fn();
   }
 
-  ready(function(){
-    const root=document.documentElement;
-    root.classList.add("premium-admin");
-    enhanceWhenAvailable();
-  });
 
   function enhanceWhenAvailable(){
     const shell=$("#adminShell");
@@ -191,38 +186,130 @@
     observer.observe(rows,{childList:true,subtree:false});
   }
 
+  const accessLocalProduct="cabinet";
+  function floorAccessEmbed(companyKey,file){const key=String(companyKey||"").trim(),id="floor-visualizer-"+key.replace(/[^a-zA-Z0-9_-]/g,"")+"-"+file.replace(/[^a-zA-Z0-9_-]/g,"")+"-"+Math.random().toString(36).slice(2,10);return `<iframe id="${id}"\nsrc="https://floor-coating-visualizer.vercel.app/${file}?companyKey=${encodeURIComponent(key)}"\ntitle="Floor Coating Visualizer"\nallow="camera"\nstyle="display:block;width:100%;height:1100px;min-height:0!important;max-height:none!important;border:0;background:white;"\nloading="lazy"\n></iframe>\n<script>\n(function(){\n  var frame=document.getElementById("${id}");\n  if(!frame)return;\n  var origin=new URL(frame.src,window.location.href).origin;\n  function requestSize(){\n    if(frame.contentWindow)frame.contentWindow.postMessage({type:"floor-coating-visualizer:request-size"},origin);\n  }\n  window.addEventListener("message",function(event){\n    if(event.source!==frame.contentWindow||event.origin!==origin)return;\n    var data=event.data||{},height=Number(data.height);\n    if(data.type==="floor-coating-visualizer:scroll"){\n      var offset=Number(data.offset);\n      if(!Number.isFinite(offset)||offset<0||offset>frame.clientHeight+32||!Number.isFinite(data.requestId))return;\n      frame.contentWindow.postMessage({type:"floor-coating-visualizer:scroll-ack",requestId:data.requestId},origin);\n      requestAnimationFrame(function(){\n        var rect=frame.getBoundingClientRect(),target=rect.top+offset;\n        // Do not move a customer who already has the next heading in view.\n        if(target>=24&&target<=window.innerHeight*.45)return;\n        var reduced=data.reducedMotion===true||window.matchMedia("(prefers-reduced-motion: reduce)").matches;\n        window.scrollTo({top:Math.max(0,window.scrollY+target-24),behavior:reduced?"instant":"smooth"});\n      });\n      return;\n    }\n    if(data.type!=="floor-coating-visualizer:resize"||!Number.isFinite(height)||height<100||height>100000)return;\n    frame.style.setProperty("height",Math.ceil(height)+"px","important");\n  });\n  frame.addEventListener("load",requestSize);\n  requestSize();\n})();\n<\/script>`}
+
+  const accessProducts={
+    cabinet:{name:"Cabinet Visualizer",origin:"https://kitchen-visualizer-api.vercel.app",versions:[
+      ["lead","Lead Generation — current","custom-lead-visualizer-premium-test.html"],
+      ["showroom","Showroom / Sales — Atelier (new)","custom-showroom-atelier.html"],
+      ["lead","Lead Generation — previous premium","lead-visualizer-premium-test.html"],
+      ["showroom","Showroom / Sales — previous custom premium","custom-showroom-visualizer-premium-test.html"],
+      ["showroom","Showroom / Sales — previous premium","showroom-visualizer-premium-test.html"],
+      ["lead","Lead Generation — classic","lead-visualizer.html"],
+      ["showroom","Showroom / Sales — classic","showroom-visualizer.html"],
+      ["showroom","Showroom / Sales — V2","showroom-visualizer-v2.html"],
+      ["showroom","Custom — original","custom-visualizer.html"]
+    ],demo:{lead:"demo-lead-visualizer.html",showroom:"demo-showroom-visualizer.html"}},
+    floor:{name:"Floor Coating Visualizer",origin:"https://floor-coating-visualizer.vercel.app",versions:[
+      ["lead","Lead Generation — current","custom-lead-visualizer-premium-test.html",true],
+      ["showroom","Showroom / Sales — current","custom-visualizer.html",true],
+      ["lead","Lead Generation — previous floor premium","custom-lead-visualizer-premium-floor.html"],
+      ["showroom","Showroom / Sales — previous floor premium","custom-showroom-visualizer-premium-floor.html"],
+      ["lead","Lead Generation — classic","lead-visualizer.html"],
+      ["showroom","Showroom / Sales — classic","showroom-visualizer.html"]
+    ],demo:{lead:"demo-lead-floor-visualizer.html",showroom:"demo-showroom-floor-visualizer.html"}}
+  };
+  function accessUrl(product,file,key){
+    return accessProducts[product].origin+"/"+file+"?companyKey="+encodeURIComponent(key);
+  }
+  function accessIframe(product,version,key){
+    if(product==="floor"&&version[3])return floorAccessEmbed(key,version[2]);
+    return '<iframe src="'+accessUrl(product,version[2],key)+'" title="'+accessProducts[product].name+'" allow="camera" style="display:block;width:100%;height:2100px;border:0;background:white;" loading="lazy"></iframe>';
+  }
+  function accessStyle(){
+    if($("#kpmAccessStyle"))return;
+    const style=document.createElement("style");
+    style.id="kpmAccessStyle";
+    style.textContent=".kpm-access{display:grid;gap:9px;margin-top:8px;min-width:0}.kpm-access h3{margin:0;font-size:14px;color:#172033}.kpm-access-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px}.kpm-access-product{display:grid;gap:8px;align-content:start;min-width:0;border:1px solid #dbe2ec;border-radius:10px;padding:12px;background:#f8fafc}.kpm-access-product h4{font-size:14px;margin:0}.kpm-access-product select,.kpm-access-product input{width:100%;min-width:0;box-sizing:border-box}.kpm-access-buttons{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.kpm-access-buttons button{padding:7px 4px!important;font-size:11px!important;white-space:normal;min-height:40px!important}.kpm-access-key{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}.kpm-access-status{font-size:11px;color:#536177;min-height:14px;overflow-wrap:anywhere}.kpm-access-note{font-size:11px;color:#536177;line-height:1.4;margin:0}.kpm-account-management,.kpm-demo-details{border-top:1px solid #dbe2ec;padding-top:8px}.kpm-account-management summary,.kpm-demo-details summary{cursor:pointer;font-weight:750;font-size:12px;color:#2457a6;padding:6px 0}.kpm-demo-details .kpm-access-buttons{grid-template-columns:1fr 1fr;margin-top:6px}.kpm-access button:disabled{opacity:.45;cursor:not-allowed}.kpm-account-management>.row-actions{margin-top:6px}.kpm-access-feedback{font-size:12px;color:#2457a6;margin:0;min-height:0}.kpm-access-feedback:empty{display:none}";
+    document.head.appendChild(style);
+  }
+  async function accessCopy(value,feedback){
+    try{
+      if(navigator.clipboard&&navigator.clipboard.writeText)await navigator.clipboard.writeText(value);
+      else {
+        const t=document.createElement("textarea");t.value=value;t.style.position="fixed";t.style.opacity="0";document.body.appendChild(t);t.select();
+        try{if(!document.execCommand("copy"))throw new Error("Copy failed");}finally{t.remove();}
+      }
+      feedback.textContent="Copied to clipboard.";
+    }catch(error){feedback.textContent="Clipboard unavailable. Copy from the text prompt.";window.prompt("Copy this value:",value);}
+  }
+  function buildVisualizerAccess(record){
+    accessStyle();
+    const section=document.createElement("section");
+    section.className="kpm-access";
+    section.innerHTML='<h3>Visualizer Access</h3><p class="kpm-access-note">Copy a direct link for a customer or a Webador button; copy iframe code to embed it on a website.</p><div class="kpm-access-grid"></div><p class="kpm-access-feedback" role="status" aria-live="polite"></p>';
+    const grid=$(".kpm-access-grid",section),feedback=$(".kpm-access-feedback",section);
+    const localKey=String(record.companyKey||"").trim();
+    const norm=value=>String(value||"").trim().toLowerCase().replace(/[^a-z0-9]/g,"");
+    for(const product of ["cabinet","floor"]){
+      const config=accessProducts[product],local=product===accessLocalProduct;
+      const box=document.createElement("div");box.className="kpm-access-product";
+      box.innerHTML='<h4>'+safe(config.name)+'</h4><div class="kpm-access-status" role="status"></div>'+
+        (local?'':'<label>Matching customer key<div class="kpm-access-key"><input type="text" autocomplete="off" spellcheck="false" aria-label="'+safe(config.name)+' customer key"><button type="button" class="neutral" data-check>Verify</button></div></label>')+
+        '<label>Version<select aria-label="'+safe(config.name)+' version">'+config.versions.map((v,i)=>'<option value="'+i+'">'+safe(v[1])+'</option>').join("")+'</select></label>'+
+        '<div class="kpm-access-buttons"><button type="button" class="primary" data-mode="open">Open preview</button><button type="button" class="link-button" data-mode="link">Copy link</button><button type="button" class="link-button" data-mode="iframe">Copy iframe</button></div>'+
+        '<details class="kpm-demo-details"><summary>Temporary demo links</summary><p class="kpm-access-note">Use a temporary PIN from this product’s demo manager. Do not send a paid customer’s key as a demo.</p><div class="kpm-access-buttons"><button type="button" class="link-button" data-demo="lead">Copy lead demo</button><button type="button" class="link-button" data-demo="showroom">Copy showroom demo</button><button type="button" class="neutral" data-demo-admin>Manage demo PINs</button></div></details>';
+      grid.appendChild(box);
+      const status=$(".kpm-access-status",box),select=$("select",box),input=$("input",box),check=$("[data-check]",box),buttons=$all("[data-mode]",box);
+      let verifiedKey="",request=0;
+      function enable(key,message){verifiedKey=key;status.textContent=message;buttons.forEach(b=>b.disabled=!key);}
+      if(local){
+        enable(isActive(record)?localKey:"",isActive(record)?"Customer account active":"Customer inactive — reactivate to share.");
+      }else{
+        input.value=localKey;
+        enable("","Verify the matching account on this product.");
+        input.addEventListener("input",()=>{request++;enable("","Verify the entered key.");check.disabled=false;});
+        async function verify(manual){
+          const key=input.value.trim(),id=++request;enable("","Checking customer account…");check.disabled=true;
+          if(!key){enable("","Enter the matching customer key.");check.disabled=false;return;}
+          try{
+            const response=await fetch(config.origin+"/api/company?companyKey="+encodeURIComponent(key),{cache:"no-store",credentials:"omit"});
+            if(id!==request)return;
+            if(response.status===404){enable("","No matching account. Enter its "+config.name+" key.");return;}
+            if(response.status===403){enable("","Account inactive.");return;}
+            if(!response.ok)throw new Error("Lookup failed");
+            const data=await response.json();
+            if(id!==request)return;
+            if(String(data.companyKey||"")!==key){enable("","Key mismatch. Check the account in its admin.");return;}
+            if(norm(data.companyName)!==norm(record.companyName)){
+              if(!manual||!window.confirm("The other account is named "+String(data.companyName||"Unknown")+". Confirm this is the same customer before sharing its links.")){enable("","Different customer name. Verify manually.");return;}
+            }
+            enable(key,"Verified: "+String(data.companyName||key));
+          }catch(error){if(id===request)enable("","Could not verify. Use the other product’s admin or retry.");}
+          finally{if(id===request)check.disabled=false;}
+        }
+        check.addEventListener("click",()=>verify(true));
+        verify(false);
+      }
+      buttons.forEach(button=>button.addEventListener("click",()=>{
+        if(!verifiedKey)return;
+        const version=config.versions[Number(select.value)];if(!version)return;
+        const url=accessUrl(product,version[2],verifiedKey);
+        if(button.dataset.mode==="open")window.open(url,"_blank","noopener");
+        else accessCopy(button.dataset.mode==="iframe"?accessIframe(product,version,verifiedKey):url,feedback);
+      }));
+      $all("[data-demo]",box).forEach(button=>button.addEventListener("click",()=>accessCopy(config.origin+"/"+config.demo[button.dataset.demo],feedback)));
+      $("[data-demo-admin]",box).addEventListener("click",()=>{
+        if(local){closeQuickDrawer();const name=$("#demoCompanyName");if(name)name.value=record.companyName||localKey;const panel=$(".demo-access-panel");if(panel)panel.scrollIntoView({behavior:"smooth",block:"start"});else window.open(config.origin+"/admin","_blank","noopener");}
+        else window.open(config.origin+"/admin","_blank","noopener");
+      });
+    }
+    return section;
+  }
   function addWorkspaceButtons(){
     $all("#customerRows .customer-card").forEach(function(card){
-      card.removeAttribute("tabindex");
-      card.removeAttribute("role");
-      card.removeAttribute("aria-label");
-      const actions=$(".row-actions",card);
-      const key=text(".company-name small",card);
-      const lead=$('button[data-action="copy-lead"]',actions);
-      const showroom=$('button[data-action="copy-showroom"]',actions);
-      const customLead=$('button[data-action="copy-custom"]',actions);
-      if(lead)lead.textContent="Copy Lead Premium";
-      if(showroom)showroom.textContent="Copy Showroom Premium";
-      if(customLead)customLead.textContent="Copy Custom Lead Premium";
-      if(actions&&!$('button[data-action="copy-custom-showroom"]',actions)){
-        const customShowroom=document.createElement("button");
-        customShowroom.className="link-button";
-        customShowroom.type="button";
-        customShowroom.dataset.action="copy-custom-showroom";
-        customShowroom.dataset.key=key;
-        customShowroom.textContent="Copy Custom Showroom Premium";
-        customShowroom.addEventListener("click",function(event){event.stopPropagation();copyText(embedSnippet(key,"custom-showroom"),"Custom showroom premium embed copied.");});
-        actions.insertBefore(customShowroom,customLead?customLead.nextSibling:null);
-      }
-      if(actions&&!$('button[data-action="workspace"]',actions)){
-        const button=document.createElement("button");
-        button.className="primary";
-        button.type="button";
-        button.dataset.action="workspace";
-        button.dataset.key=key;
-        button.textContent="Workspace";
-        actions.insertBefore(button,actions.firstChild);
-      }
+      card.removeAttribute("tabindex");card.removeAttribute("role");card.removeAttribute("aria-label");
+      if($(".kpm-access",card))return;
+      const actions=$(".row-actions",card),key=text(".company-name small",card),record=customerRecord(key);
+      if(!actions||!key||!record)return;
+      const access=buildVisualizerAccess(record);
+      const management=document.createElement("details");management.className="kpm-account-management";
+      management.innerHTML="<summary>Account management</summary>";
+      $all('button[data-action^="copy-"]',actions).forEach(button=>{if(button.dataset.action!=="copy-key")button.remove();});
+      const workspace=document.createElement("button");workspace.className="primary";workspace.type="button";workspace.dataset.action="workspace";workspace.dataset.key=key;workspace.textContent="Workspace";
+      actions.insertBefore(workspace,actions.firstChild);
+      actions.before(access,management);management.appendChild(actions);
     });
   }
 
@@ -411,6 +498,10 @@
     const health=status.toLowerCase().includes("archived")||usage.percent>=95?"Needs Attention":"Healthy";
     const healthStars=health==="Healthy"?"Healthy":"Needs Review";
     content.innerHTML='<div class="admin-workspace"><div class="admin-workspace-head"><div class="admin-quick-brand"><div class="logo-box">'+(logo?logo.innerHTML:record.logoUrl?'<img src="'+safe(record.logoUrl)+'" alt="">':'')+'</div><div class="admin-quick-title"><span class="admin-section-kicker">Customer Workspace</span><strong>'+safe(title)+'</strong><span>'+safe(key)+'</span></div></div><button class="admin-quick-close" type="button" data-close-quick="1">X</button></div><div class="admin-workspace-body"><section class="admin-workspace-card admin-workspace-profile"><div class="badge-row"><span class="plan-badge">'+safe(record.plan||"Not set")+'</span><span class="badge '+(status==="archived"?"archived":"")+'">'+safe(status)+'</span></div><div class="admin-health-card"><span>'+safe(healthStars)+'</span><strong>'+safe(health)+'</strong><small>Health score placeholder</small></div><div class="admin-workspace-grid"><div class="info"><span>Company Key</span><strong>'+safe(key)+'</strong></div><div class="info"><span>Created</span><strong>'+safe(formatDate(record.createdAt))+'</strong></div><div class="info"><span>Last Updated</span><strong>'+safe(formatDate(record.updatedAt))+'</strong></div><div class="info"><span>Catalog Count</span><strong>'+safe(catalogs.count)+'</strong></div></div></section><section class="admin-workspace-card"><h3>Usage</h3><div class="admin-workspace-usage"><div class="usage-bar '+(usage.percent>=100?"over":usage.percent>=80?"warn":"")+'"><span style="--value:'+usage.percent+'%"></span></div><strong>'+usage.percent+'%</strong></div><div class="admin-workspace-grid"><div class="info"><span>Visualizations Used</span><strong>'+usage.used.toLocaleString()+'</strong></div><div class="info"><span>Monthly Limit</span><strong>'+usage.limit.toLocaleString()+'</strong></div><div class="info"><span>Remaining</span><strong>'+usage.remaining.toLocaleString()+'</strong></div><div class="info"><span>Estimated AI Cost</span><strong>$'+usage.aiCost.toFixed(2)+'</strong></div><div class="info admin-workspace-full"><span>Estimated Monthly Profit</span><strong>$'+usage.profit.toFixed(2)+'</strong></div></div></section>'+workspaceSections(record).map(function(section){return renderEditableSection(section,record);}).join('')+'<section class="admin-workspace-card"><div class="admin-workspace-section-head"><h3>Catalogs</h3><button class="neutral" id="workspaceOpenCatalogs" type="button">Open Catalog Manager</button></div><div class="info"><span>Catalog Count</span><strong>'+catalogs.count+'</strong></div><div class="admin-workspace-catalogs">'+catalogs.html+'</div></section><section class="admin-workspace-card"><div class="admin-workspace-section-head"><h3>Demo Access</h3><button class="neutral" id="workspaceOpenDemo" type="button">Open Demo Manager</button></div><div class="admin-workspace-actions"><button class="primary" id="workspaceGenerateDemo" type="button">Generate Demo PIN</button><button class="neutral" id="workspaceViewDemoPins" type="button">View Active Demo PINs</button><button class="link-button" id="workspaceCopyDemoLink" type="button">Copy Demo Link</button></div></section><section class="admin-workspace-card"><h3>Recent Activity</h3><p class="admin-workspace-empty">Activity history coming soon.</p></section></div><div class="admin-workspace-quick"><div class="admin-quick-actions" id="adminQuickActions"><button class="neutral" type="button" data-workspace-copy-key="1">Copy Company Key</button><button class="link-button" type="button" data-workspace-copy="lead">Copy Lead Premium</button><button class="link-button" type="button" data-workspace-copy="custom-lead">Copy Custom Lead Premium</button><button class="link-button" type="button" data-workspace-copy="showroom">Copy Showroom Premium</button><button class="link-button" type="button" data-workspace-copy="custom-showroom">Copy Custom Showroom Premium</button><button class="neutral" type="button" data-workspace-reset="1">Reset Usage</button><button class="link-button" type="button" data-workspace-full-edit="1">Advanced / Full Edit</button><button class="danger" type="button" data-workspace-archive="1">Archive Customer</button><button class="danger" type="button" data-workspace-delete="1">Delete Customer</button></div></div></div>';
+    const quick=$("#adminQuickActions",content);
+    if(quick){$all("[data-workspace-copy]",quick).forEach(b=>b.remove());const management=document.createElement("details");management.className="kpm-account-management";management.innerHTML="<summary>Account management</summary>";quick.before(management);management.appendChild(quick);}
+    const body=$(".admin-workspace-body",content);
+    if(body)body.prepend(buildVisualizerAccess(record));
     bindWorkspaceActions(record);
     drawer.classList.add("active");
     document.body.classList.add("modal-lock");
@@ -530,4 +621,9 @@
       }
     });
   }
+  ready(function(){
+    const root=document.documentElement;
+    root.classList.add("premium-admin");
+    enhanceWhenAvailable();
+  });
 })();
