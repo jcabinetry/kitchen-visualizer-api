@@ -1,3 +1,4 @@
+import { requireAdmin } from "../_lib/adminAuth.js";
 const CUSTOMERS_INDEX_KEY = "visualizer:customers:index";
 const DEFAULT_LIMIT = 200;
 
@@ -104,18 +105,16 @@ async function listCustomers() {
   return customers;
 }
 
-function checkAdmin(req) {
+function checkAdmin(req, res) {
   const required = process.env.ADMIN_API_KEY;
-
-  if (!required) return true;
-
-  return req.headers["x-admin-key"] === required;
+  if (required && req.headers["x-admin-key"] === required) return true;
+  return requireAdmin(req,res);
 }
 
 export default async function handler(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Admin-Key");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Admin-Key, Authorization, X-Admin-Token");
 
   if (req.method === "OPTIONS") {
     return res.status(200).end();
@@ -127,11 +126,7 @@ export default async function handler(req, res) {
     });
   }
 
-  if (!checkAdmin(req)) {
-    return res.status(401).json({
-      error: "Unauthorized admin request."
-    });
-  }
+  if (!checkAdmin(req,res)) return;
 
   try {
     if (req.method === "GET") {

@@ -2,7 +2,7 @@
 // Never accept a browser-supplied URL, credential, or registered allowance.
 import {getRedis} from "./redisClient.js";
 import {randomUUID} from "node:crypto";
-const defaultLimit=200;
+import {cleanCompanyKey,getMonthKey,usageKey,limitEmailSentKey} from "./customerStore.js";
 const reserveScript=`
 local n=tonumber(redis.call('GET',KEYS[1]) or '0')
 redis.call('ZREMRANGEBYSCORE',KEYS[2],'-inf',ARGV[1])
@@ -16,17 +16,21 @@ local removed=redis.call('ZREM',KEYS[2],ARGV[1])
 if removed==1 and ARGV[2]=='1' then return redis.call('INCR',KEYS[1]) end
 return tonumber(redis.call('GET',KEYS[1]) or '0')
 `;
-export async function getGenerationQuota(body){
-  const redis=getRedis(), key=String(body.companyKey||"default-company").toLowerCase().replace(/[^a-z0-9_-]/g,"-").replace(/-+/g,"-").slice(0,80);
+export async function getGenerationQuota(body, {redis=getRedis(), now=new Date()}={}){
+  // Links contain public customer identifiers, never credentials or allowances.
+  const key=cleanCompanyKey(body?.companyKey);
+  if(!key)return {ok:false,error:"A customer key is required."};
   let account=await redis.get("customer:"+key)||await redis.get("visualizer:customer:"+key);
   if(typeof account==="string"){try{account=JSON.parse(account);}catch{account=null;}}
-  if(account?.status&&account.status!=="active")return {ok:false,error:"This account has been deactivated."};
-  // Keep existing demo and older embed behavior intact; registered customer
-  // limits always take precedence over any value supplied by the client.
-  const value=Number(account?.monthlyLimit??account?.limit??defaultLimit);
-  const limit=Number.isSafeInteger(value)&&value>=0?value:defaultLimit;
-  const month=new Date().toISOString().slice(0,7);
-  return {ok:true,key,limit,usedKey:`visualizer:${key}:${month}:used`,pendingKey:`visualizer:${key}:${month}:pending`,markerKey:`visualizer:${key}:${month}:limitEmailSent`};
+  if(!account||typeof account!=="object"||Array.isArray(account))return {ok:false,error:"Customer account not found."};
+  if(account.companyKey&&cleanCompanyKey(account.companyKey)!==key)return {ok:false,error:"Customer account not found."};
+  // Older registered records may omit status. The admin treats these as active.
+  if(account.status&&account.status!=="active")return {ok:false,error:"This account has been deactivated."};
+  const rawLimit=account.monthlyLimit??account.limit;
+  const limit=typeof rawLimit==="number"||typeof rawLimit==="string"&&rawLimit.trim()!==""?Number(rawLimit):NaN;
+  if(!Number.isSafeInteger(limit)||limit<0)return {ok:false,error:"No valid monthly allowance is configured. Contact your administrator."};
+  const month=getMonthKey(now);
+  return {ok:true,key,limit,usedKey:usageKey(key,month),pendingKey:`visualizer:${key}:${month}:pending`,markerKey:limitEmailSentKey(key,month)};
 }
 export async function reserveGeneration(quota){
   const redis=getRedis(),id=randomUUID(),now=Date.now();
