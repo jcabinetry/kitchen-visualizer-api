@@ -1,4 +1,5 @@
 import { getRedis } from "./redisClient.js";
+import { DEMO_CATALOG_ID, getDemoCatalog } from "./kpmDemoCatalog.js";
 
 const CATALOG_INDEX_KEY = "visualizer:catalogs:index";
 const CATALOG_VERSION_PREFIX = "visualizer:catalog:versions:";
@@ -85,7 +86,7 @@ export async function listCatalogs() {
   const redis = getRedis();
   const ids = toList(await redis.smembers(CATALOG_INDEX_KEY).catch(function() { return []; }));
   const catalogs = await Promise.all(
-    ids.map(function(id) {
+    [...new Set([...ids, DEMO_CATALOG_ID])].map(function(id) {
       return getCatalog(id).catch(function() { return null; });
     })
   );
@@ -100,7 +101,7 @@ export async function getCatalog(catalogId) {
   const safeId = cleanCatalogId(catalogId);
   if (!safeId) return null;
   const raw = await redis.get(catalogKey(safeId));
-  if (!raw) return null;
+  if (!raw) return safeId === DEMO_CATALOG_ID ? getDemoCatalog() : null;
   return normalizeCatalog(raw, { catalogId: safeId });
 }
 
@@ -109,6 +110,11 @@ export async function saveCatalog(input) {
   const safeId = cleanCatalogId(input.catalogId || input.id || input.name);
   const existing = safeId ? await getCatalog(safeId) : null;
   const catalog = normalizeCatalog(input, existing);
+  if (catalog.catalogId === DEMO_CATALOG_ID) {
+    catalog.sourceType = "illustrative-demo";
+    catalog.status = "active";
+    catalog.name = getDemoCatalog().name;
+  }
 
   await Promise.all([
     redis.sadd(CATALOG_INDEX_KEY, catalog.catalogId),
@@ -129,6 +135,7 @@ export async function saveCatalog(input) {
 }
 
 export async function archiveCatalog(catalogId) {
+  if (cleanCatalogId(catalogId) === DEMO_CATALOG_ID) throw new Error("The built-in demo collection is protected. Edit it instead.");
   const existing = await getCatalog(catalogId);
   if (!existing) throw new Error("Catalog not found.");
   return saveCatalog({ ...existing, status: "archived" });

@@ -1,4 +1,4 @@
-import { DEMO_CATALOG_ID, getDemoCatalog } from "./_lib/kpmDemoCatalog.js";
+import { DEMO_CATALOG_ID } from "./_lib/kpmDemoCatalog.js";
 import { requireAdmin as sharedAdmin } from "./_lib/adminAuth.js";
 import { setCorsHeaders } from "./_lib/cors.js";
 import { archiveCatalog, getCatalog, listCatalogs, listCatalogVersions, saveCatalog } from "./_lib/catalogStore.js";
@@ -19,7 +19,7 @@ function setNoStore(res) {
 function requireAdmin(req,res){return sharedAdmin(req,res)}
 
 async function attachAiReferenceStatus(catalog) {
-  if (!catalog) return catalog;
+  if (!catalog || catalog.catalogId === DEMO_CATALOG_ID) return catalog;
   const aiReferenceStatus = await getCatalogAiReferenceStatus(catalog).catch(function(error) {
     return { error: error?.message || "AI reference status unavailable." };
   });
@@ -34,8 +34,6 @@ export default async function handler(req, res) {
     if (req.method === "GET") {
       const catalogId = req.query.catalogId || req.query.id;
       if (catalogId) {
-        // Read-only, original sample material library. Kept separate from editable customer catalogs.
-        if (catalogId === DEMO_CATALOG_ID) return res.status(200).json(getDemoCatalog());
         const catalog = await getCatalog(catalogId);
         if (!catalog || catalog.status === "archived") return res.status(404).json({ error: "Catalog not found." });
 
@@ -56,7 +54,7 @@ export default async function handler(req, res) {
 
     if (req.method === "POST" || req.method === "PATCH") {
       const catalog = await saveCatalog(req.body || {});
-      const aiReferenceJobs = await enqueueMissingCatalogAiReferenceJobs(catalog).catch(function(error) {
+      const aiReferenceJobs = catalog.catalogId === DEMO_CATALOG_ID ? { queued: 0, pending: 0, requeued: 0 } : await enqueueMissingCatalogAiReferenceJobs(catalog).catch(function(error) {
         return { queued: 0, pending: 0, error: error?.message || "AI reference queue failed." };
       });
       return res.status(200).json({ catalog, aiReferenceJobs });

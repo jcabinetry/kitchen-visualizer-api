@@ -44,12 +44,12 @@ function doorPreview(style,drawer=false){
  return png(w,h,p);
 }
 const STYLES=[
- ["Classic Shaker","shaker","Square five-piece frame with a recessed flat center panel.","recessed-panel"],
- ["Slim Shaker","slim","Narrow square perimeter frame with recessed flat panel.","recessed-panel"],
- ["Raised Panel","raised","Wide frame surrounding a raised beveled center panel.","raised-panel"],
- ["Beaded Shaker","beaded","Square recessed-panel frame with a subtle inner bead.","recessed-panel"],
- ["Beveled Recessed","beveled","Wide frame with angled inner bevel into recessed flat panel.","recessed-panel"],
- ["Traditional Arch","arch","Traditional frame with gentle arched upper inner edge.","raised-panel"],
+ ["Classic Shaker","shaker","Square five-piece frame with a recessed flat center panel.","inset"],
+ ["Slim Shaker","slim","Narrow square perimeter frame with recessed flat panel.","inset"],
+ ["Raised Panel","raised","Wide frame surrounding a raised beveled center panel.","raised"],
+ ["Beaded Shaker","beaded","Square recessed-panel frame with a subtle inner bead.","inset"],
+ ["Beveled Recessed","beveled","Wide frame with angled inner bevel into recessed flat panel.","inset"],
+ ["Traditional Arch","arch","Traditional frame with gentle arched upper inner edge.","raised"],
  ["Modern Slab","slab","Uninterrupted flat slab, no frame or recessed panel.","slab"],
  ["Vertical Grain Slab","flat-grain","Flat slab with continuous vertical wood grain.","slab"],
  ["Fluted Slab","fluted","Flat slab with regular narrow vertical flutes.","slab"]
@@ -61,9 +61,9 @@ export function getDemoCatalog(){
  const doors=STYLES.map(door);
  const finishes=(rows,wood=false)=>rows.map(([name,hex,grain],i)=>sample(name,hex,wood||!!grain,i+1));
  const lines=[
- {id:"painted-studio",name:"Painted Studio • 24 colors",doors:doors.filter(d=>!["vertical-grain-slab"].includes(d.id)),finishes:finishes(PAINT)},
- {id:"natural-wood",name:"Natural Wood • 12 stains",doors:doors.filter(d=>!["fluted-slab"].includes(d.id)),finishes:finishes(WOOD,true)},
- {id:"modern-surfaces",name:"Modern Surfaces • 8 finishes",doors:doors.filter(d=>["modern-slab","vertical-grain-slab","fluted-slab","slim-shaker"].includes(d.id)),finishes:finishes(MODERN)}
+ {id:"painted-studio",name:"Painted Studio",doors:doors.filter(d=>!["vertical-grain-slab"].includes(d.id)),finishes:finishes(PAINT)},
+ {id:"natural-wood",name:"Natural Wood",doors:doors.filter(d=>!["fluted-slab"].includes(d.id)),finishes:finishes(WOOD,true)},
+ {id:"modern-surfaces",name:"Modern Surfaces",doors:doors.filter(d=>["modern-slab","vertical-grain-slab","fluted-slab","slim-shaker"].includes(d.id)),finishes:finishes(MODERN)}
  ];
  cache={catalogId:DEMO_CATALOG_ID,name:"KPM Cabinet Demo Collection",status:"active",sourceType:"illustrative-demo",version:"1.0",notes:"Original illustrative sample colors and door profile sketches; not manufacturer products. Confirm physical samples.",manufacturers:[{id:DEMO_CATALOG_ID,name:"KPM Demo Cabinet Collection",lines}]};return cache;
 }
