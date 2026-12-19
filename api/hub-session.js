@@ -31,7 +31,7 @@ async function limit(db,req){
  const counts=await Promise.all(keys.map(async k=>{const count=await db.incr(k);if(count===1)await db.expire(k,660);return count}));
  return counts[0]<=8&&counts[1]<=40;
 }
-function validPassword(p){return typeof p==="string"&&p.length>=12&&p.length<=128}
+function validPassword(p){return typeof p==="string"&&p.length>=8&&p.length<=128}
 export default async function handler(req,res){
  res.setHeader("Cache-Control","no-store, max-age=0");res.setHeader("Pragma","no-cache");res.setHeader("X-Content-Type-Options","nosniff");
  if(req.method!=="POST")return res.status(405).json({error:"Method not allowed"});
@@ -50,7 +50,7 @@ export default async function handler(req,res){
   }
   if(action!=="login"&&action!=="setup")return res.status(400).json({error:"Invalid action"});
   if(!await limit(db,req))return res.status(429).json({error:"Too many attempts. Try again in ten minutes."});
-  if(!validPassword(b.password))return res.status(400).json({error:"Choose a password at least 12 characters long."});
+  if(!validPassword(b.password))return res.status(400).json({error:"Choose a password at least 8 characters long."});
   let credential=await db.get(CREDENTIAL);
   if(action==="setup"){
    if(credential)return res.status(409).json({error:"Owner is already configured. Sign in instead."});
