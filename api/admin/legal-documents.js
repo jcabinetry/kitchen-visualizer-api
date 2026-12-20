@@ -1,4 +1,4 @@
-import {createHash,createCipheriv,createDecipheriv,randomBytes} from "node:crypto";
+import {createHash,createCipheriv,createDecipheriv,randomBytes,randomUUID} from "node:crypto";
 import {getRedis} from "../_lib/redisClient.js";
 // Original hashes remain for backward-compatible integrity checks. Owner replacements are encrypted and verified on receipt.
 const docs=[{"id":"terms","name":"01_Terms_of_Service.pdf","downloadName":"KPM Terms of Service.pdf","size":32920,"sha":"4ebc2df53ac830a9a965bd1bbeb12f1895254b572b5fa5c9df11df69385eac51"},{"id":"privacy","name":"02_Privacy_and_Photo_Policy.pdf","downloadName":"KPM Privacy and Photo Policy.pdf","size":30337,"sha":"1ca3aabb86af793164827f5269e5816ab1da0b282a601017cf707af9cb277ae1"},{"id":"subscription","name":"03_Subscription_Order_and_Cancellation.pdf","downloadName":"KPM Subscription and Cancellation Agreement.pdf","size":29749,"sha":"2cefc9c9e39ac8400ba38aa8d1fa289ee94779260c43a6af615e038a422eafed"},{"id":"sales","name":"04_Sales_Representative_Agreement.pdf","downloadName":"KPM Sales Representative Agreement.pdf","size":29970,"sha":"2e47a42fb4654bd4330d39bc101c33693e070f21884ce0b205e4ee971abe0993"},{"id":"packet","name":"KPM_Customer_DocuSign_Packet.pdf","downloadName":"KPM Customer Agreement Packet.pdf","size":41014,"sha":"17fec481517507cbd7a420654881686acb29e9e66d64317f40d244133762d28d"}];
@@ -23,6 +23,59 @@ function decrypt(r,doc,key){
  if(bytes.length!==(r.version===2?r.size:doc.size)||sha(bytes)!==(r.version===2?r.sha:doc.sha))throw Error("Document integrity failure.");
  return bytes;
 }
+// Signed copies are separate from template slots; account identity includes creation date where available.
+const FILE_LIMIT=2*1024*1024, ACCOUNTS="kpm:owner-legal:profiles:v1";
+function accountScope(value){
+ if(!value||!["cabinet","floor","sales"].includes(value.kind)||typeof value.id!=="string"||!value.id.trim()||value.id.length>200)return null;
+ const account={kind:value.kind,id:value.id,createdAt:String(value.createdAt||"").slice(0,80),name:String(value.name||value.id).trim().slice(0,200)};
+ const scope=sha(JSON.stringify([account.kind,account.id,account.createdAt]));
+ return {account,scope};
+}
+const profileIndex=scope=>ACCOUNTS+":"+scope+":index";
+const profileFile=(scope,id)=>ACCOUNTS+":"+scope+":file:"+id;
+function attachmentDoc(scope,id){return {name:"profile:"+scope+":"+id};}
+function safeFileName(value){return String(value||"Signed document.pdf").replace(/[^a-zA-Z0-9 ._()-]/g,"_").replace(/\.pdf$/i,"").slice(0,115).trim()+".pdf";}
+function attachmentPdf(bytes){
+ const raw=bytes.toString("latin1");
+ return bytes.length<=FILE_LIMIT&&bytes.length>100&&/^%PDF-\d\.\d/.test(raw)&&/%%EOF\s*$/.test(raw.slice(-2048))&&!/\/S\s*\/(?:JavaScript|Launch|SubmitForm|ImportData)\b|\/JS\s*(?:\(|<|\d+\s+\d+\s+R)|\/Subtype\s*\/(?:RichMedia|FileAttachment)\b|\/Encrypt\s+\d+\s+\d+\s+R/.test(raw);
+}
+async function profileAction(db,key,body,res){
+ const action=body.action;
+ if(action==="profileDirectory"){
+  const entries=Object.values(await db.hgetall(ACCOUNTS)||{});
+  return res.json({accounts:entries.sort((a,b)=>String(a.name).localeCompare(String(b.name)))});
+ }
+ const selected=accountScope(body.account);
+ if(!selected)return res.status(400).json({error:"Select an existing customer or sales representative."});
+ const {account,scope}=selected,index=profileIndex(scope);
+ if(action==="profileList"){
+  const files=Object.values(await db.hgetall(index)||{}).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));
+  return res.json({files});
+ }
+ if(action==="profileUpload"){
+  const encoded=body.data;
+  if(typeof encoded!=="string"||encoded.length>Math.ceil(FILE_LIMIT/3)*4||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))return res.status(400).json({error:"Choose a PDF up to 2 MB."});
+  const bytes=Buffer.from(encoded,"base64");
+  if(!attachmentPdf(bytes))return res.status(400).json({error:"Choose an unencrypted PDF without active content, up to 2 MB."});
+  const id=randomUUID(),filename=safeFileName(body.filename),meta={id,filename,createdAt:new Date().toISOString(),size:bytes.length};
+  const doc=attachmentDoc(scope,id),iv=randomBytes(12),cipher=createCipheriv("aes-256-gcm",key,iv);
+  cipher.setAAD(Buffer.from(doc.name));const data=Buffer.concat([cipher.update(bytes),cipher.final()]);
+  const record={version:2,size:bytes.length,sha:sha(bytes),iv:iv.toString("base64"),tag:cipher.getAuthTag().toString("base64"),data:data.toString("base64")};
+  decrypt(record,doc,key);
+  const tx=db.multi();tx.set(profileFile(scope,id),record);tx.hset(index,{[id]:meta});tx.hset(ACCOUNTS,{[scope]:account});await tx.exec();
+  const saved=await db.get(profileFile(scope,id));if(sha(decrypt(saved,doc,key))!==record.sha)throw Error("Write verification failed.");
+  return res.json({file:meta});
+ }
+ if(action==="profileDownload"){
+  if(typeof body.id!=="string"||!/^[a-f0-9-]{36}$/.test(body.id))return res.status(400).json({error:"Invalid document."});
+  const meta=await db.hget(index,body.id),record=await db.get(profileFile(scope,body.id));
+  if(!meta||!record)return res.status(404).json({error:"Document not found for this profile."});
+  const bytes=decrypt(record,attachmentDoc(scope,body.id),key);
+  res.setHeader("Content-Type","application/pdf");res.setHeader("Content-Disposition",'attachment; filename="'+safeFileName(meta.filename)+'"');res.setHeader("Content-Length",String(bytes.length));
+  return res.status(200).send(bytes);
+ }
+ return res.status(400).json({error:"Invalid action."});
+}
 export default async function handler(req,res){
  res.setHeader("Cache-Control","private, no-store, max-age=0");res.setHeader("Pragma","no-cache");res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("X-Robots-Tag","noindex, nofollow");
  if(req.method!=="POST")return res.status(405).json({error:"Method not allowed."});
@@ -35,6 +88,7 @@ export default async function handler(req,res){
   const hex=process.env.KPM_LEGAL_DOCS_KEY_V1||"";
   if(!/^[0-9a-f]{64}$/.test(hex))return res.status(503).json({error:"Private document storage is not configured."});
   const key=Buffer.from(hex,"hex"), action=body?.action;
+  if(["profileDirectory","profileList","profileUpload","profileDownload"].includes(action))return await profileAction(db,key,body,res);
   if(action==="list"){
    const records=await Promise.all(docs.map(async doc=>{const record=await db.get(storage(doc.id));if(!record)return {id:doc.id,stored:false};try{decrypt(record,doc,key);return {id:doc.id,stored:true,updatedAt:record.updatedAt||null,canRestore:!!record.previous}}catch{return {id:doc.id,stored:false,error:true}}}));
    return res.json({documents:records});
