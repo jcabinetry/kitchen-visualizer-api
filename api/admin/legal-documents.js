@@ -1,7 +1,7 @@
 import {createHash,createCipheriv,createDecipheriv,randomBytes} from "node:crypto";
 import {getRedis} from "../_lib/redisClient.js";
 // Hashes identify the exact original files. No PDF bytes are stored in Git.
-const docs=[{"id":"terms","name":"01_Terms_of_Service.pdf","size":32920,"sha":"4ebc2df53ac830a9a965bd1bbeb12f1895254b572b5fa5c9df11df69385eac51"},{"id":"privacy","name":"02_Privacy_and_Photo_Policy.pdf","size":30337,"sha":"1ca3aabb86af793164827f5269e5816ab1da0b282a601017cf707af9cb277ae1"},{"id":"subscription","name":"03_Subscription_Order_and_Cancellation.pdf","size":29749,"sha":"2cefc9c9e39ac8400ba38aa8d1fa289ee94779260c43a6af615e038a422eafed"},{"id":"sales","name":"04_Sales_Representative_Agreement.pdf","size":29970,"sha":"2e47a42fb4654bd4330d39bc101c33693e070f21884ce0b205e4ee971abe0993"},{"id":"packet","name":"KPM_Customer_DocuSign_Packet.pdf","size":41014,"sha":"17fec481517507cbd7a420654881686acb29e9e66d64317f40d244133762d28d"}];
+const docs=[{"id":"terms","name":"01_Terms_of_Service.pdf","downloadName":"KPM Terms of Service.pdf","size":32920,"sha":"4ebc2df53ac830a9a965bd1bbeb12f1895254b572b5fa5c9df11df69385eac51"},{"id":"privacy","name":"02_Privacy_and_Photo_Policy.pdf","downloadName":"KPM Privacy and Photo Policy.pdf","size":30337,"sha":"1ca3aabb86af793164827f5269e5816ab1da0b282a601017cf707af9cb277ae1"},{"id":"subscription","name":"03_Subscription_Order_and_Cancellation.pdf","downloadName":"KPM Subscription and Cancellation Agreement.pdf","size":29749,"sha":"2cefc9c9e39ac8400ba38aa8d1fa289ee94779260c43a6af615e038a422eafed"},{"id":"sales","name":"04_Sales_Representative_Agreement.pdf","downloadName":"KPM Sales Representative Agreement.pdf","size":29970,"sha":"2e47a42fb4654bd4330d39bc101c33693e070f21884ce0b205e4ee971abe0993"},{"id":"packet","name":"KPM_Customer_DocuSign_Packet.pdf","downloadName":"KPM Customer Agreement Packet.pdf","size":41014,"sha":"17fec481517507cbd7a420654881686acb29e9e66d64317f40d244133762d28d"}];
 const origins=new Set(["https://admin.kpmvisuals.com","https://showroom.kpmvisuals.com","https://kitchen-visualizer-api.vercel.app"]);
 const storage=id=>"kpm:owner-legal:v1:"+id;
 const sha=b=>createHash("sha256").update(b).digest("hex");
@@ -43,12 +43,12 @@ export default async function handler(req,res){
    // Identical source bytes only; safe to repair a corrupt copy with the original PDF.
    await db.set(storage(doc.id),record);
    const saved=await db.get(storage(doc.id));decrypt(saved,doc,key);
-   return res.json({stored:true,id:doc.id,name:doc.name});
+   return res.json({stored:true,id:doc.id,name:doc.downloadName});
   }
   if(action!=="download")return res.status(400).json({error:"Invalid action."});
   const doc=docs.find(d=>d.id===body.id);if(!doc)return res.status(404).json({error:"Document not found."});
   const record=await db.get(storage(doc.id));if(!record)return res.status(404).json({error:"Upload the original PDF first."});
   const bytes=decrypt(record,doc,key);
-  res.setHeader("Content-Type","application/pdf");res.setHeader("Content-Disposition",'attachment; filename="'+doc.name+'"');res.setHeader("Content-Length",String(bytes.length));return res.status(200).send(bytes);
+  res.setHeader("Content-Type","application/pdf");res.setHeader("Content-Disposition",'attachment; filename="'+doc.downloadName+'"');res.setHeader("Content-Length",String(bytes.length));return res.status(200).send(bytes);
  }catch{return res.status(503).json({error:"Private document storage is temporarily unavailable."})}
 }
