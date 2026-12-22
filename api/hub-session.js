@@ -56,6 +56,74 @@ async function completeOnboarding(record,ownerToken,b){
  if(!result.ok||result.onboarding?.status!=="active")throw Error("Sales ledger confirmation failed. Resume activation.");
  return {ok:true};
 }
+
+const SALES_API="https://sales.kpmvisuals.com/api/sales",ADMIN_BASE="https://admin.kpmvisuals.com",PRODUCT_BASE={cabinet:ADMIN_BASE,floor:"https://floor-coating-visualizer.vercel.app"};
+async function serviceJson(url,token,{method="GET",body,origin,timeout=18000}={}){
+ const r=await fetch(url,{method,headers:{Authorization:"Bearer "+token,...(body?{"Content-Type":"application/json"}:{}),...(origin?{Origin:origin}:{})},...(body?{body:JSON.stringify(body)}:{}),redirect:"error",signal:AbortSignal.timeout(timeout)});
+ const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(typeof j.error==="string"?j.error.slice(0,240):"Service returned HTTP "+r.status);return j;
+}
+function saleAccessReceipt(id,change,operation){
+ const now=Math.floor(Date.now()/1000),claims=Buffer.from(JSON.stringify({typ:"sale-access-receipt",aud:"sales",id,requestId:change.requestId,companyKey:change.companyKey,target:change.target,operation,iat:now,exp:now+60})).toString("base64url"),unsigned="kpm-sale-access1."+claims;
+ const key=createPrivateKey({key:Buffer.from(process.env.KPM_HUB_SIGNING_PRIVATE_KEY,"base64"),format:"der",type:"pkcs8"});
+ return unsigned+"."+sign(null,Buffer.from(unsigned),key).toString("base64url");
+}
+async function manageSaleAccess(record,b){
+ const id=String(b.id||""),reverse=b.action==="reverseLinkedSale";
+ if(!/^[a-f0-9-]{36}$/.test(id)||(!reverse&&!["active","archived"].includes(b.target)))throw Error("Invalid customer access request.");
+ const access=mint(record).access;
+ const sales=body=>serviceJson(SALES_API,access.sales,{method:"POST",body});
+ const plan=await sales(reverse?{action:"getSaleAccessChange",id}:{action:"beginSaleAccessChange",id,target:b.target});
+ const {identity,change}=plan;
+ if(!identity||identity.id!==id||!Object.hasOwn(PRODUCT_BASE,identity.productId)||!/^sales-[a-f0-9]{24}$/.test(identity.companyKey)||!change||change.companyKey!==identity.companyKey||change.id!==id||!["active","archived"].includes(change.target))throw Error("The sales account link could not be verified.");
+ if(reverse&&(change.status!=="complete"||change.target!=="archived"))throw Error("Suspend visualizer access before reversing the sale.");
+ if(!reverse&&(change.status!=="pending"||change.target!==b.target))throw Error("Resume the existing pending access change.");
+ const accountUrl=PRODUCT_BASE[identity.productId]+"/api/admin/customers",url=accountUrl+"?companyKey="+encodeURIComponent(identity.companyKey),productToken=access[identity.productId];
+ const verifyAccount=c=>c?.companyKey===identity.companyKey&&c.crm?.notes==="KPM onboarding "+id;
+ let {customer}=await serviceJson(url,productToken);
+ if(!verifyAccount(customer))throw Error("Customer account missing or not owned by this sale. No account was changed.");
+ if(reverse&&customer.status!=="archived")throw Error("The visualizer is active. Suspend access before reversing.");
+ if(!reverse&&customer.status!==change.target){
+  const result=await serviceJson(accountUrl,productToken,{method:"PATCH",body:{companyKey:identity.companyKey,status:change.target}});
+  if(!verifyAccount(result.customer)||result.customer.status!==change.target)throw Error("Visualizer could not confirm the change. Resume from the sales card.");
+ }
+ // Re-read the actual product account; confirmation is not trusted from the browser.
+ ({customer}=await serviceJson(url,productToken));if(!verifyAccount(customer)||customer.status!==change.target)throw Error("Account status could not be verified. Resume the access change.");
+ const receipt=saleAccessReceipt(id,change,reverse?"reverse":"change");
+ const finished=await serviceJson(SALES_API,mint(record).access.sales,{method:"POST",body:reverse?{action:"reverseSale",id,receipt}:{action:"finishSaleAccessChange",id,requestId:change.requestId,receipt}});
+ if(!finished.ok)throw Error("Sales confirmation unavailable. Resume the operation.");
+ return {ok:true,status:reverse?"reversed":change.target};
+}
+async function systemHealth(record,ownerToken,db){
+ const access=mint(record).access, month=new Date().toISOString().slice(0,7),checks=[], data={};
+ const check=async(id,label,fn)=>{const start=Date.now();try{const r=await fn();return {id,label,state:r.state||"healthy",detail:r.detail,ms:Date.now()-start}}catch{return {id,label,state:"attention",detail:"Read-only connection check failed. Open the service to review.",ms:Date.now()-start}}};
+ const product=(id,label)=>check(id,label,async()=>{const j=await serviceJson(PRODUCT_BASE[id]+"/api/admin/customers?month="+month,access[id]);if(!Array.isArray(j.customers)||j.monthKey!==month)throw Error("Invalid response");data[id]=j.customers;return {detail:j.customers.length+" product accounts; authenticated customer API responding."}});
+ const results=await Promise.all([
+  check("owner","Owner session & database",async()=>{await db.get(CREDENTIAL);return {detail:"Owner authentication and database read succeeded."}}),
+  product("cabinet","Cabinet Visualizer"),product("floor","Floor Coating Visualizer"),
+  check("sales","Sales Portal",async()=>{const j=await serviceJson(SALES_API,access.sales,{method:"POST",body:{action:"systemHealth"}});if(!j.ok||!Array.isArray(j.leads))throw Error("Invalid sales summary");data.sales=j;return {detail:j.leads.length+" prospect records; "+j.repCount+" active sales reps."}}),
+  check("stripe","Stripe payments",async()=>{const k=String(process.env.KPM_STRIPE_READ_KEY||"").trim();if(!/^rk_(live|test)_[A-Za-z0-9]+$/.test(k))return {state:"attention",detail:"Read-only Stripe credential is missing or invalid."};const rs=await Promise.all(["charges","invoices","subscriptions","customers"].map(path=>fetch("https://api.stripe.com/v1/"+path+"?limit=1",{headers:{Authorization:"Bearer "+k},redirect:"error",signal:AbortSignal.timeout(10000)})));if(rs.some(r=>!r.ok))throw Error("Stripe permission denied");return {state:k.startsWith("rk_test_")?"attention":"healthy",detail:(k.startsWith("rk_test_")?"Test-mode":"Live")+" read permissions verified. Subscription writes and webhooks are not enabled by this check."}}),
+  check("documents","Contract & document storage",async()=>{const j=await serviceJson(ADMIN_BASE+"/api/admin/legal-documents",ownerToken,{method:"POST",origin:ADMIN_BASE,body:{action:"health"}});return {state:j.connected?"healthy":"attention",detail:j.connected?"Private Google Drive authorization and KPM root-folder read verified.":"Document storage online; Google Drive is not connected."}}),
+  check("gmail","Gmail",async()=>{const j=await serviceJson(ADMIN_BASE+"/api/admin/google-workspace",ownerToken,{method:"POST",origin:ADMIN_BASE,body:{action:"health"}});data.google=j;return {state:j.gmail?"healthy":"attention",detail:j.gmail?"Gmail profile read succeeded; no messages were sent.":"Gmail authorization or API access needs review."}}),
+ ]);
+ results.push({id:"workspace-drive",label:"Google Workspace Drive",state:data.google?.drive?"healthy":"attention",detail:data.google?.drive?"Google Drive API read succeeded.":"Workspace Drive authorization or API access needs review."});
+ results.push({id:"demo",label:"Sales Cabinet demo issuer",state:data.sales?.cabinetDemoConfigured&&!!process.env.KPM_SALES_DEMO_ISSUER_TOKEN?"configured":"attention",detail:data.sales?.cabinetDemoConfigured&&!!process.env.KPM_SALES_DEMO_ISSUER_TOKEN?"Both server credentials are configured; no invitation or paid image was created in this check.":"Sales/Cabinet demo issuer settings could not be confirmed."});
+ const findings=[];
+ if(data.sales&&Array.isArray(data.cabinet)&&Array.isArray(data.floor)){
+  const productMaps=Object.fromEntries(["cabinet","floor"].map(p=>[p,new Map(data[p].map(c=>[c.companyKey,c]))]));
+  for(const l of data.sales.leads){
+   if(!l.companyKey||!productMaps[l.productId])continue;
+   const c=productMaps[l.productId].get(l.companyKey);
+   if(l.onboardingStatus==="activating")findings.push({kind:"Activation incomplete",product:l.productId,company:c?.companyName||"Pending application",key:l.companyKey,detail:c?.status==="active"?"Visualizer active; sales confirmation is pending.":"Application needs activation review."});
+   if(l.sold&&!c)findings.push({kind:"Missing product account",product:l.productId,company:"Linked sale",key:l.companyKey,detail:"Sales ledger links an account that was not found."});
+   if(l.accessStatus==="pending")findings.push({kind:"Access change pending",product:l.productId,company:c?.companyName||"Linked sale",key:l.companyKey,detail:"Resume the access change in Sales Manager."});
+   if(l.accessStatus==="complete"&&c&&c.status!==l.target)findings.push({kind:"Access mismatch",product:l.productId,company:c.companyName||"Linked sale",key:l.companyKey,detail:"Product account status differs from the last confirmed sales access change."});
+  }
+  // Detect likely duplicate accounts within a product, without deleting or merging any record.
+  for(const product of ["cabinet","floor"]){const byEmail=new Map();for(const c of data[product]){if(c.status!=="active"||c.companyKey==="demo")continue;const email=String(c.contact?.email||c.email||"").trim().toLowerCase();if(!email)continue;const prev=byEmail.get(email);if(prev)findings.push({kind:"Possible duplicate",product,company:c.companyName||"Customer",key:c.companyKey,detail:"Another active account uses the same contact email. Review manually."});else byEmail.set(email,c.companyKey);}}
+  results.push({id:"sync",label:"Customer synchronization",state:findings.length?"attention":"healthy",detail:findings.length?findings.length+" account issue(s) need review.":"No linked-sale discrepancies or same-email active duplicates detected in this check."});
+ }else results.push({id:"sync",label:"Customer synchronization",state:"attention",detail:"Cannot compare until both product APIs and the sales API respond."});
+ return {asOf:new Date().toISOString(),checks:results,findings:findings.slice(0,100),findingCount:findings.length};
+}
 async function limit(db,req){
  const ip=String(req.headers["x-vercel-forwarded-for"]||req.headers["x-forwarded-for"]||"unknown").split(",")[0].trim();
  const slot=Math.floor(Date.now()/600000);
@@ -72,6 +140,10 @@ export default async function handler(req,res){
  try{
   const db=getRedis(), b=typeof req.body==="string"?JSON.parse(req.body):req.body||{}, action=b.action;
   const token=sessionToken(req);
+  if(["systemHealth","manageSaleAccess","reverseLinkedSale"].includes(action)){
+   const record=token?await db.get(sessionKey(token)):null;if(!record||record.expiresAt<=Date.now())return res.status(401).json({error:"Owner session expired."});
+   try{return res.json(action==="systemHealth"?await systemHealth(record,token,db):await manageSaleAccess(record,b))}catch(e){return res.status(409).json({error:e.message||"Operation could not be verified. Retry from Admin Hub."})}
+  }
   if(action==="completeOnboarding"){
    const record=token?await db.get(sessionKey(token)):null;if(!record||record.expiresAt<=Date.now())return res.status(401).json({error:"Owner session expired."});
    try{return res.json(await completeOnboarding(record,token,b))}catch(e){return res.status(409).json({error:e.message||"Activation verification failed. Resume activation."})}

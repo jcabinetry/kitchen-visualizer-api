@@ -152,6 +152,7 @@ export default async function handler(req,res){
   const hex=process.env.KPM_LEGAL_DOCS_KEY_V1||"";
   if(!/^[0-9a-f]{64}$/.test(hex))return res.status(503).json({error:"Private document storage is not configured."});
   const key=Buffer.from(hex,"hex"), action=body?.action;
+  if(action==="health"){const connection=await driveConnection(db,key);if(!connection)return res.json({connected:false});const response=await fetch("https://www.googleapis.com/drive/v3/files/"+encodeURIComponent(connection.rootId)+"?fields=id,trashed,mimeType",{headers:{Authorization:"Bearer "+connection.token},redirect:"error",signal:AbortSignal.timeout(12000)});const folder=await response.json().catch(()=>({}));if(!response.ok||folder.trashed||folder.mimeType!=="application/vnd.google-apps.folder")return res.status(409).json({error:"Google Drive root folder is unavailable."});return res.json({connected:true});}
   if(action==="driveStatus")return res.json(await driveStatus(db,key));
   if(action==="driveConnect"){const status=await driveStatus(db,key);if(!status.configured)return res.status(503).json({error:"Google OAuth credentials must be configured first."});return res.json({url:await driveStart(db,sha(token))});}
   if(action==="driveMigrationList"){
