@@ -19,6 +19,7 @@ button:disabled{opacity:.45;cursor:not-allowed}.primary{background:#244b4f;color
 .note{font-size:12px;color:#606d70;margin:16px 0 0}.success{text-align:center;padding:20px 0}.check{display:grid;place-items:center;border-radius:50%;width:64px;height:64px;margin:0 auto;color:#265a43;background:#e0f2e7;font-size:35px}
 [hidden]{display:none!important}input[type=file]{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
 </style>
+<style id="kpm-disclosure-style">.kpm-disclosure{background:#f0f5f9;color:#243547!important;border:1px solid #c0d0dc;border-radius:10px;padding:10px 12px;margin:10px 0;line-height:1.5;font-size:14px!important;text-align:left;font-weight:500!important}.kpm-disclosure a{color:#064986!important;text-decoration:underline!important}.kpm-disclosure a:focus-visible,button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,[tabindex="0"]:focus-visible{outline:3px solid #1c78bc!important;outline-offset:3px!important}</style>
 </head>
 <body>
 <main class="card">
@@ -26,14 +27,15 @@ button:disabled{opacity:.45;cursor:not-allowed}.primary{background:#244b4f;color
   <section id="uploadSection">
     <h1 id="title">Send your photo</h1>
     <p id="copy">Take a photo or select one from your phone. It will appear on the visualizer screen automatically.</p>
-    <input id="camera" type="file" accept="image/*" capture="environment" tabindex="-1">
-    <input id="gallery" type="file" accept="image/*" tabindex="-1">
+    <p class="kpm-disclosure" id="kpm-qr-privacy">Only send photos you have permission to share. Avoid people, identification documents or other sensitive details. The photo is transmitted to KPM to transfer it to the linked visualizer; preview generation may use AI service providers. <a href="https://www.kpmvisuals.com/privacy-policy" target="_blank" rel="noopener noreferrer">Privacy policy</a> · <a href="https://www.kpmvisuals.com/terms-of-service" target="_blank" rel="noopener noreferrer">Terms of service</a>.</p>
+    <input aria-label="Take photo with camera" id="camera" type="file" accept="image/*" capture="environment" tabindex="-1">
+    <input aria-label="Choose a project photo" id="gallery" type="file" accept="image/*" tabindex="-1">
     <div class="controls">
       <button id="take" class="primary" type="button" disabled>Take a photo</button>
       <button id="choose" type="button" disabled>Choose from photo library</button>
     </div>
     <div id="preview" class="preview" hidden><img id="previewImage" alt="Your selected photo"></div>
-    <div class="controls"><button id="send" class="primary" type="button" disabled>Send photo to visualizer</button></div>
+    <div class="controls"><button id="send" aria-describedby="kpm-qr-privacy" class="primary" type="button" disabled>Send photo to visualizer</button></div>
     <div id="status" class="status" role="status" aria-live="polite">Checking your upload link…</div>
     <p class="note">This one-time link expires in 10 minutes. The photo is temporarily stored for transfer and deleted when received or when the link expires.</p>
   </section>

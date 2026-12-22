@@ -220,6 +220,7 @@ body{margin:0;background:var(--kv-background,#eef4fb);font-family:var(--kv-font,
 @media(max-width:560px){.kv-lead-title h2{font-size:27px!important;}.kv-lead-main{padding:14px;}.kv-lead-stage .jcr-card{padding:14px!important;}.kv-premium-lead .jcr-swatch-grid,.kv-premium-lead .jcr-material-grid{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))!important;gap:8px!important;}.jcr-design-actions,.jcr-design-secondary-row{display:grid!important;grid-template-columns:1fr;}.jcr-design-secondary-row .jcr-btn-dark,.jcr-design-secondary-row .jcr-btn-light{width:100%;min-width:0;}.kv-lead-cta{padding:18px;}.kv-lead-cta-actions{display:grid;grid-template-columns:1fr;}.kv-lead-lightbox{padding:14px;}.kv-lead-lightbox img{border-radius:18px;}.kv-lead-mobile-bar-inner{grid-template-columns:auto 1fr auto;}.kv-lead-mobile-bar .kv-btn-secondary,.kv-lead-mobile-bar .kv-btn-ghost{min-width:72px;}}
 @media(prefers-reduced-motion:reduce){.kv-premium-lead *,.kv-lead-mobile-bar,.kv-lead-lightbox{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important;}.kv-premium-lead .jcr-upload-box:hover,.kv-premium-lead .jcr-swatch:hover,.kv-premium-lead .jcr-material:hover,.kv-premium-lead .jcr-door-option:hover,.kv-premium-lead .jcr-btn-primary:hover,.kv-premium-lead .jcr-btn-dark:hover,.kv-premium-lead .jcr-cta-link:hover{transform:none!important;}}
 </style>
+<style id="kpm-disclosure-style">.kpm-disclosure{background:#f0f5f9;color:#243547!important;border:1px solid #c0d0dc;border-radius:10px;padding:10px 12px;margin:10px 0;line-height:1.5;font-size:14px!important;text-align:left;font-weight:500!important}.kpm-disclosure a{color:#064986!important;text-decoration:underline!important}.kpm-disclosure a:focus-visible,button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,[tabindex="0"]:focus-visible{outline:3px solid #1c78bc!important;outline-offset:3px!important}</style>
 </head>
 <body class="kv-premium-body kv-premium-scope kv-studio-preview"><div class="kv-wrap" style="max-width:1800px;margin:40px auto;padding:44px;position:relative;background:linear-gradient(180deg,#ffffff,#f8fafc);border-radius:28px;font-family:Arial,sans-serif;box-shadow:0 30px 90px rgba(15,23,42,0.12);border:1px solid #e5e7eb;">
 
@@ -513,7 +514,7 @@ const KV_COMPANY = {
 </style>
 
 <div class="kv-hero-card">
-  <img id="kv_logo" style="max-width:220px;display:none;margin:0 auto 18px auto;">
+  <img alt="Contractor company logo" id="kv_logo" style="max-width:220px;display:none;margin:0 auto 18px auto;">
   <h2 id="kv_title" style="font-size:48px;margin:0 0 12px 0;color:#111827;letter-spacing:-0.05em;line-height:1.05;"></h2>
   <p id="kv_subtitle" style="font-size:20px;color:#6b7280;margin:0 auto;line-height:1.55;max-width:760px;"></p>
   <p id="kv_phone" style="font-size:20px;font-weight:bold;color:#1f2937;margin:18px 0 0 0;"></p>
@@ -548,8 +549,9 @@ const KV_COMPANY = {
       <div class="jcr-upload-copy">Supports JPG &bull; PNG &bull; WEBP</div>
       <div id="jcr_photo_name" class="jcr-file-name"></div>
     </label>
-    <input class="jcr-file-hidden" type="file" id="jcr_photo" accept="image/jpeg,image/png,image/webp" disabled>
-    <input class="jcr-file-hidden" type="file" id="kv_studio_camera" accept="image/*" capture="environment" disabled>
+    <p class="kpm-disclosure" id="kpm-photo-privacy">Use a photo you own or have permission to share. Avoid including people, IDs or sensitive details. The photo and selections are processed by KPM and AI service providers to create a preview. <a href="https://www.kpmvisuals.com/privacy-policy" target="_blank" rel="noopener noreferrer">Privacy policy</a> · <a href="https://www.kpmvisuals.com/terms-of-service" target="_blank" rel="noopener noreferrer">Terms of service</a>.</p>
+    <input class="jcr-file-hidden" type="file" id="jcr_photo" aria-describedby="kpm-photo-privacy" accept="image/jpeg,image/png,image/webp" disabled>
+    <input aria-label="Take a kitchen photo" class="jcr-file-hidden" type="file" id="kv_studio_camera" accept="image/*" capture="environment" disabled>
     <div class="kv-studio-photo-buttons"><button type="button" class="kv-btn kv-btn-primary" id="kv_studio_upload" disabled>Upload photo</button><button type="button" class="kv-btn kv-btn-secondary" id="kv_studio_take_photo" disabled>Take photo</button></div>
     <p class="kv-studio-photo-status" id="kv_studio_photo_status" role="status" aria-live="polite"></p>
   </div>
@@ -588,9 +590,9 @@ const KV_COMPANY = {
     </select>
     <div class="jcr-swatch-grid" data-select="jcr_color"></div>
     <div id="main_custom_wrap" class="jcr-custom-upload">
-      <input type="file" id="jcr_main_custom_color" accept="image/*" style="margin-top:10px;">
+      <input aria-label="Upload a main color reference" type="file" id="jcr_main_custom_color" accept="image/*" style="margin-top:10px;">
     </div>
-    <input type="file" id="jcr_main_custom_color_fallback" accept="image/*" style="display:none;">
+    <input aria-label="Upload a main color reference" type="file" id="jcr_main_custom_color_fallback" accept="image/*" style="display:none;">
   </div>
 
   <div class="jcr-card">
@@ -615,9 +617,9 @@ const KV_COMPANY = {
     </select>
     <div class="jcr-swatch-grid" data-select="jcr_island"></div>
     <div id="island_custom_wrap" class="jcr-custom-upload">
-      <input type="file" id="jcr_island_custom_color" accept="image/*" style="margin-top:10px;">
+      <input aria-label="Upload a secondary color reference" type="file" id="jcr_island_custom_color" accept="image/*" style="margin-top:10px;">
     </div>
-    <input type="file" id="jcr_island_custom_color_fallback" accept="image/*" style="display:none;">
+    <input aria-label="Upload a secondary color reference" type="file" id="jcr_island_custom_color_fallback" accept="image/*" style="display:none;">
   </div>
 
   <div class="jcr-card">
@@ -667,7 +669,7 @@ const KV_COMPANY = {
       <option value="custom countertop reference">Upload Custom Countertop</option>
     </select>
     <div class="jcr-material-grid" data-select="jcr_countertop"></div>
-    <div id="countertop_custom_wrap" class="jcr-custom-upload"><input type="file" id="jcr_countertop_custom" accept="image/*" style="margin-top:10px;"></div>
+    <div id="countertop_custom_wrap" class="jcr-custom-upload"><input aria-label="Upload a countertop reference" type="file" id="jcr_countertop_custom" accept="image/*" style="margin-top:10px;"></div>
   </div>
 
   <div class="jcr-card">
@@ -685,7 +687,7 @@ const KV_COMPANY = {
       <option value="custom tile backsplash reference">Upload Custom Tile</option>
     </select>
     <div class="jcr-material-grid" data-select="jcr_backsplash"></div>
-    <div id="backsplash_custom_wrap" class="jcr-custom-upload"><input type="file" id="jcr_backsplash_custom" accept="image/*" style="margin-top:10px;"></div>
+    <div id="backsplash_custom_wrap" class="jcr-custom-upload"><input aria-label="Upload a backsplash reference" type="file" id="jcr_backsplash_custom" accept="image/*" style="margin-top:10px;"></div>
   </div>
 
   <div class="jcr-card">
@@ -702,11 +704,12 @@ const KV_COMPANY = {
       <option value="custom flooring reference">Upload Custom Flooring</option>
     </select>
     <div class="jcr-material-grid" data-select="jcr_flooring"></div>
-    <div id="flooring_custom_wrap" class="jcr-custom-upload"><input type="file" id="jcr_flooring_custom" accept="image/*" style="margin-top:10px;"></div>
+    <div id="flooring_custom_wrap" class="jcr-custom-upload"><input aria-label="Upload a flooring reference" type="file" id="jcr_flooring_custom" accept="image/*" style="margin-top:10px;"></div>
   </div>
 
   <div style="text-align:center;margin-top:10px;">
-    <button id="jcr_generate_btn" class="jcr-btn-primary">Generate My Cabinet Preview</button>
+    <p class="kpm-disclosure" id="kpm-generate-privacy">AI-generated previews are conceptual and may differ from actual colors, materials, dimensions and finishes. Confirm final selections against physical samples before ordering or installation. <a href="https://www.kpmvisuals.com/privacy-policy" target="_blank" rel="noopener noreferrer">Privacy policy</a> · <a href="https://www.kpmvisuals.com/terms-of-service" target="_blank" rel="noopener noreferrer">Terms of service</a>.</p>
+    <button id="jcr_generate_btn" aria-describedby="kpm-generate-privacy" class="jcr-btn-primary">Generate My Cabinet Preview</button>
   </div>
 
   <p id="jcr_status" role="status" aria-live="polite" aria-atomic="true" style="text-align:center;color:#6b7280;margin:18px 0 0 0;font-size:18px;"></p>
@@ -820,7 +823,7 @@ const KV_COMPANY = {
     <div class="jcr-client-head">
       <div>
         <h3>Client Project Info</h3>
-        <p>Add customer and project details for the showroom packet and proposal.</p>
+        <p>Add customer and project details for the showroom packet and proposal. Only enter information you have permission to use for this project.</p>
       </div>
       <button id="jcr_client_close" class="jcr-client-close" type="button" aria-label="Close client information">&times;</button>
     </div>
@@ -2605,7 +2608,7 @@ It should not look like a different kitchen.
 
 <!-- KPM Technology Signature -->
 <div style="margin-top:30px;padding:10px;text-align:center;opacity:.65;">
-  <img
+  <img alt="KPM Technology logo"
     src="https://primary.jwwb.nl/public/m/q/r/temp-wfofpuxetbifsbcnmmvn/kpm-logo-no-background-high.png?enable-io=true&crop=1.5009%3A1&width=1920"
     style="width:68px;height:auto;display:block;margin:0 auto 5px;"
   >
