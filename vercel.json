@@ -26,5 +26,10 @@
       ],
       "destination": "/kpm-admin.html"
     }
-  ]
+  ],
+  "functions": {
+    "api/hub-session.js": {
+      "maxDuration": 60
+    }
+  }
 }

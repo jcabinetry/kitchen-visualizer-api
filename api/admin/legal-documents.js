@@ -97,7 +97,7 @@ async function profileAction(db,key,body,res){
   if(typeof encoded!=="string"||encoded.length>Math.ceil(FILE_LIMIT/3)*4||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))return res.status(400).json({error:"Choose a PDF up to 2 MB."});
   const bytes=Buffer.from(encoded,"base64");
   if(!attachmentPdf(bytes))return res.status(400).json({error:"Choose an unencrypted PDF without active content, up to 2 MB."});
-  const id=randomUUID(),filename=safeFileName(body.filename),meta={id,filename,createdAt:new Date().toISOString(),size:bytes.length};
+  const id=randomUUID(),filename=safeFileName(body.filename),meta={id,filename,createdAt:new Date().toISOString(),size:bytes.length,sha:sha(bytes)};
   const doc=attachmentDoc(scope,id),connection=await driveConnection(db,key);
   if(connection){
    const record=await driveStore(connection,bytes,filename,doc.name,account);meta.storage="drive";

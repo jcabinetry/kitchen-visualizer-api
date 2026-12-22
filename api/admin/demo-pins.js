@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { DEMO_PRODUCT } from "../_lib/demoAccess.js";
 import { requireAdmin } from "../_lib/adminAuth.js";
 import { setCorsHeaders } from "../_lib/cors.js";
@@ -7,6 +8,7 @@ import {
   deleteDemoPin,
   isValidDurationHours,
   listDemoPins,
+  getDemoPin,
   normalizeDemoPin,
   normalizeDurationHours,
   reactivateDemoPin,
@@ -24,7 +26,17 @@ function cleanCompanyName(value) {
 export default async function handler(req, res) {
   if (setCorsHeaders(req, res)) return;
   setNoStore(res);
-  if (!requireAdmin(req, res)) return;
+  const configured=process.env.KPM_SALES_DEMO_ISSUER_TOKEN||"", supplied=String(req.headers.authorization||"").replace(/^Bearer /,"");
+  const salesIssuer=/^[a-f0-9]{64}$/.test(configured)&&/^[a-f0-9]{64}$/.test(supplied)&&timingSafeEqual(Buffer.from(configured),Buffer.from(supplied));
+  // A narrowly scoped sales credential cannot list, modify or delete owner demos.
+  if(salesIssuer){
+    if(req.method!=="POST")return res.status(403).json({error:"Sales issuance only."});
+    if(req.body?.action==="status"){
+      const record=await getDemoPin(normalizeDemoPin(req.body.pin));
+      return res.json({active:!!record&&record.source==="sales"&&record.status==="active"});
+    }
+    if(req.body?.action||Number(req.body?.durationHours)!==24||Number(req.body?.previewLimit??10)!==10)return res.status(400).json({error:"Sales invitations are limited to 24 hours and 10 previews."});
+  }else if (!requireAdmin(req, res)) return;
 
   try {
     if (req.method === "GET") {
@@ -52,7 +64,8 @@ export default async function handler(req, res) {
         previewLimit,
         createdAt: createdAt.toISOString(),
         expiresAt: expiresAt.toISOString(),
-        status: "active"
+        status: "active",
+        ...(salesIssuer?{source:"sales"}:{})
       });
       return res.status(200).json({ demoPin });
     }
