@@ -61,11 +61,37 @@ async function profileAction(db,key,body,res){
  }
  const selected=accountScope(body.account);
  if(!selected)return res.status(400).json({error:"Select an existing customer or sales representative."});
- const {account,scope}=selected,index=profileIndex(scope);
- if(action==="profileList"){
-  const files=Object.values(await db.hgetall(index)||{}).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));
-  return res.json({files:files.map(f=>({...f,storage:f.storage||"admin"}))});
+ // Sales-generated company keys identify a unique onboarding application, never a reusable manual customer key.
+ // Older customer reads regenerated createdAt; recover only exact matching product + sales key.
+ const scopes=new Map([[selected.scope,selected]]);
+ const salesKey=["cabinet","floor"].includes(selected.account.kind)&&/^sales-[a-f0-9]{24}$/.test(selected.account.id);
+ if(salesKey){
+  const registry=await db.hgetall(ACCOUNTS)||{};
+  for(const [registeredScope,value] of Object.entries(registry)){
+   const old=accountScope(value);
+   if(old&&old.scope===registeredScope&&old.account.kind===selected.account.kind&&old.account.id===selected.account.id)scopes.set(old.scope,old);
+  }
  }
+ if(action==="profileList"){
+  const files=new Map();
+  for(const candidate of scopes.values()){
+   for(const file of Object.values(await db.hgetall(profileIndex(candidate.scope))||{}))if(file?.id)files.set(file.id,file);
+  }
+  return res.json({files:[...files.values()].sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).map(f=>({...f,storage:f.storage||"admin"}))});
+ }
+ let target=selected;
+ if(salesKey&&action==="profileUpload"){
+  // Continue attaching to the original profile if it already has documents.
+  for(const candidate of scopes.values()){
+   if(Object.keys(await db.hgetall(profileIndex(candidate.scope))||{}).length){target=candidate;break;}
+  }
+ }
+ if(salesKey&&["profileDownload","profileMigrate"].includes(action)&&typeof body.id==="string"&&/^[a-f0-9-]{36}$/.test(body.id)){
+  for(const candidate of scopes.values()){
+   if(await db.hget(profileIndex(candidate.scope),body.id)){target=candidate;break;}
+  }
+ }
+ const {scope}=target,account={...target.account,name:selected.account.name},index=profileIndex(scope);
  if(action==="profileUpload"){
   const encoded=body.data;
   if(typeof encoded!=="string"||encoded.length>Math.ceil(FILE_LIMIT/3)*4||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))return res.status(400).json({error:"Choose a PDF up to 2 MB."});
