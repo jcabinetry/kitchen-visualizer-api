@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Custom Lead Premium Visualizer Test</title>
 <link rel="stylesheet" href="visualizer-premium.css?v=20260714-logo-2">
+<script src="/kpm-ai-preview-download.js?v=1"></script>
 <script>
 (function(){
   const CV_API_ORIGIN = "https://kitchen-visualizer-api.vercel.app";
@@ -2299,6 +2300,7 @@ It should look like the existing doors, drawers, and cabinet faces were professi
     const link = document.createElement("a");
     link.href = afterImg.src;
     link.download = /^data:image\/jpe?g[;,]/i.test(link.href)?"kitchen-preview.jpg":"kitchen-preview.png";
+    if (window.kpmLabelPreviewDownload) link.href = window.kpmLabelPreviewDownload(afterImg, afterImg.src, link.download);
     link.click();
   });
 

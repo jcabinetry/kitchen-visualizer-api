@@ -112,6 +112,7 @@ body{margin:0;background:var(--kv-background,#eef4fb);font-family:var(--kv-font,
 </head>
 <body class="kv-premium-body kv-premium-scope kv-premium-lead"><div class="kv-wrap" style="max-width:1800px;margin:40px auto;padding:44px;position:relative;background:linear-gradient(180deg,#ffffff,#f8fafc);border-radius:28px;font-family:Arial,sans-serif;box-shadow:0 30px 90px rgba(15,23,42,0.12);border:1px solid #e5e7eb;">
 
+<script src="/kpm-ai-preview-download.js?v=1"></script>
 <script>
 const urlParams = new URLSearchParams(window.location.search);
 
@@ -642,7 +643,7 @@ const KV_COMPANY = {
   </div>
 
   <div class="jcr-compare" id="jcr_compare">
-    <img id="jcr_before_img" style="display:none;" alt="Original Kitchen" tabindex="0">
+    <img id="jcr_before_img" style="display:none;" alt="AI-generated design preview" aria-describedby="kpm-ai-preview-notice" tabindex="0">
     <img id="jcr_after_img" style="display:none;" alt="Preview Design" tabindex="0">
     <div class="jcr-compare-label jcr-before-label">Before</div>
     <div class="jcr-compare-label jcr-after-label">After</div>
@@ -650,6 +651,8 @@ const KV_COMPANY = {
     <div id="jcr_slider_handle" class="jcr-slider-handle" aria-hidden="true"></div>
     <input id="jcr_compare_range" type="range" min="0" max="100" value="50" aria-label="Compare before and after preview" aria-valuetext="50% after preview">
   </div>
+
+  <p id="kpm-ai-preview-notice" style="font-size:13px;line-height:1.5;color:#475569;background:#f8fafc;border:1px solid #dbe3ed;border-radius:8px;padding:8px 12px;margin:8px 0 12px;text-align:center;">AI-generated design preview. Actual colors, materials and finished results may vary.</p>
 
   <div id="jcr_design_actions" class="jcr-design-actions">
     <button id="jcr_create_next_design" class="jcr-btn-primary jcr-design-next" type="button">Save Design A</button>
@@ -688,6 +691,7 @@ const KV_COMPANY = {
 
 <div id="jcr_design_compare_box" class="jcr-design-compare-box">
   <h3 style="font-size:28px;margin:0 0 8px;color:#111827;">Compare Designs</h3>
+  <p style="font-size:13px;line-height:1.5;color:#475569;background:#f8fafc;border:1px solid #dbe3ed;border-radius:8px;padding:8px 12px;margin:8px 0 12px;text-align:center;">AI-generated design preview. Actual colors, materials and finished results may vary.</p>
   <p style="font-size:15px;color:#6b7280;margin:0 0 20px;">Save one preview as Design A, change your selections, generate again, then save as Design B.</p>
 
   <div class="jcr-design-compare-grid">
@@ -1889,6 +1893,11 @@ It should look like the existing doors, drawers, and cabinet faces were professi
     doc.addImage(afterImg.src, "JPEG", margin + (imageWidth - beforeSize.width) / 2, y + (imageHeight - beforeSize.height) / 2, beforeSize.width, beforeSize.height);
     doc.addImage(beforeImg.src, "JPEG", margin + imageWidth + 18 + (imageWidth - afterSize.width) / 2, y + (imageHeight - afterSize.height) / 2, afterSize.width, afterSize.height);
 
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.setTextColor(71, 85, 105);
+    doc.text("AI-generated design preview. Actual colors, materials and finished results may vary.", margin, y + imageHeight + 15, { maxWidth: pageWidth - margin * 2 });
+
     y += imageHeight + 42;
 
     doc.setFillColor(239, 246, 255);
@@ -1917,6 +1926,7 @@ It should look like the existing doors, drawers, and cabinet faces were professi
     const link = document.createElement("a");
     link.href = beforeImg.src;
     link.download = /^data:image\/jpe?g[;,]/i.test(link.href)?"kitchen-preview.jpg":"kitchen-preview.png";
+    if (window.kpmLabelPreviewDownload) link.href = window.kpmLabelPreviewDownload(beforeImg, beforeImg.src, link.download);
     link.click();
   });
 
