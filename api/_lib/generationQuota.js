@@ -6,6 +6,7 @@ import {randomUUID} from "node:crypto";
 import {cleanCompanyKey,getMonthKey,usageKey,limitEmailSentKey,getCustomer} from "./customerStore.js";
 const reserveScript=`
 local n=tonumber(redis.call('GET',KEYS[1]) or '0')
+if not n or n < 0 or n ~= math.floor(n) then return redis.error_reply('Invalid usage counter') end
 redis.call('ZREMRANGEBYSCORE',KEYS[2],'-inf',ARGV[1])
 if n+redis.call('ZCARD',KEYS[2])>=tonumber(ARGV[2]) then return {0,n} end
 redis.call('ZADD',KEYS[2],ARGV[3],ARGV[4])
@@ -13,9 +14,12 @@ redis.call('EXPIRE',KEYS[2],960)
 return {1,n}
 `;
 const finishScript=`
-local removed=redis.call('ZREM',KEYS[2],ARGV[1])
-if removed==1 and ARGV[2]=='1' then return redis.call('INCR',KEYS[1]) end
-return tonumber(redis.call('GET',KEYS[1]) or '0')
+local n=tonumber(redis.call('GET',KEYS[1]) or '0')
+if not n or n < 0 or n ~= math.floor(n) then return redis.error_reply('Invalid usage counter') end
+if redis.call('ZSCORE',KEYS[2],ARGV[1]) == false then return {-1,n} end
+if ARGV[2]=='1' then n=redis.call('INCR',KEYS[1]) end
+redis.call('ZREM',KEYS[2],ARGV[1])
+return {1,n}
 `;
 export async function getGenerationQuota(body, {redis=getRedis(), now=new Date(),proof}={}){
   // Links contain public customer identifiers, never credentials or allowances.
@@ -35,17 +39,20 @@ export async function getGenerationQuota(body, {redis=getRedis(), now=new Date()
   const month=isDemo?account.demoQuotaMonth:getMonthKey(now);
   return {ok:true,key,limit,usedKey:usageKey(key,month),pendingKey:`visualizer:${key}:${month}:pending`,markerKey:limitEmailSentKey(key,month)};
 }
-export async function reserveGeneration(quota){
+export async function reserveGeneration(quota,{redis=getRedis(),id=randomUUID(),now=Date.now()}={}){
   if(quota.repDemo){const r=await reserveRepDemo(quota.proof);quota.limit=r.limit;return {ok:r.allowed,used:r.used,quota,repDemo:true};}
-  const redis=getRedis(),id=randomUUID(),now=Date.now();
-  const [ok,used]=await redis.eval(reserveScript,[quota.usedKey,quota.pendingKey],[now,quota.limit,now+900000,id]);
-  return {ok:ok===1,used:Number(used),id,quota};
+  const result=await redis.eval(reserveScript,[quota.usedKey,quota.pendingKey],[now,quota.limit,now+900000,id]);
+  if(!Array.isArray(result)||![0,1].includes(Number(result[0]))||!Number.isSafeInteger(Number(result[1]))||Number(result[1])<0)throw new Error("Usage tracking unavailable.");
+  return {ok:Number(result[0])===1,used:Number(result[1]),id,quota,redis};
 }
 export async function finishGeneration(reservation,success){
   if(!reservation?.ok)return null;
   if(reservation.repDemo)return reservation.used;
-  const redis=getRedis(),q=reservation.quota;
-  const used=Number(await redis.eval(finishScript,[q.usedKey,q.pendingKey],[reservation.id,success?"1":"0"]));
+  const redis=reservation.redis||getRedis(),q=reservation.quota;
+  const result=await redis.eval(finishScript,[q.usedKey,q.pendingKey],[reservation.id,success?"1":"0"]);
+  if(!Array.isArray(result)||![-1,1].includes(Number(result[0]))||!Number.isSafeInteger(Number(result[1]))||Number(result[1])<0)throw new Error("Usage tracking unavailable.");
+  if(success&&Number(result[0])!==1)throw new Error("Preview reservation expired. Please retry.");
+  const used=Number(result[1]);
   if(success&&used>=q.limit)await redis.set(q.markerKey,"yes").catch(()=>{});
   return used;
 }

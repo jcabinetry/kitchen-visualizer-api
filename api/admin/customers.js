@@ -50,7 +50,9 @@ export default async function handler(req, res) {
         const key = req.query.companyKey;
         if(typeof key!=="string"||!/^[a-z0-9_-]{1,80}$/.test(key)) return res.status(400).json({error:"Invalid company key."});
         const customer=await getCustomer(key);
-        return res.status(200).json({customer:customer||null});
+        const monthKey=getMonthKey();
+        const usage=customer?await getCustomerUsage(customer.companyKey,monthKey):null;
+        return res.status(200).json({customer:customer?{...customer,usage}:null,monthKey});
       }
       const monthKey = req.query.month || getMonthKey();
       const customers = await listCustomers();
