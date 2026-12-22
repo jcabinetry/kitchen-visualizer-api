@@ -317,10 +317,10 @@ async function readCustomerByKey(companyKey) {
 
   for (const candidate of candidates) {
     const existing = await upstashCommand(["GET", customerKey(candidate)]).catch(function() { return null; });
-    if (existing) return normalizeCustomer(existing, { companyKey: candidate });
+    if (existing) return normalizeCustomer(existing, { companyKey: candidate, createdAt: parseMaybeJson(existing)?.createdAt, archivedAt: parseMaybeJson(existing)?.archivedAt });
 
     const v2 = await upstashCommand(["GET", customerKeyV2(candidate)]).catch(function() { return null; });
-    if (v2) return normalizeCustomer(v2, { companyKey: candidate });
+    if (v2) return normalizeCustomer(v2, { companyKey: candidate, createdAt: parseMaybeJson(v2)?.createdAt, archivedAt: parseMaybeJson(v2)?.archivedAt });
   }
 
   return null;
