@@ -48,6 +48,7 @@
           ${heroImage ? `<img src="${heroImage}" alt="Kitchen Preview">` : `<div>Kitchen preview image will appear here</div>`}
         </div>
 
+        <p style="font-size:12px;line-height:1.4;color:#475569;margin:0;">AI-generated design preview. Actual colors, materials and finished results may vary.</p>
         <div class="cv-cover-footer-grid">
           <div>
             <span>Proposal #</span>

@@ -124,7 +124,7 @@
 
         <div class="cv-ba-summary">
           <h3>Design Goal</h3>
-          <p>This proposal shows the customer's existing kitchen transformed with the selected cabinet finish, door style, hardware, and design selections.</p>
+          <p>AI-generated design preview. Actual colors, materials and finished results may vary. Confirm final selections with your contractor.</p>
         </div>
       </article>
     `;
