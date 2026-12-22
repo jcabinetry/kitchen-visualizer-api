@@ -1,3 +1,4 @@
+import { addPreviewPack } from "../_lib/previewPacks.js";
 import { requireAdmin } from "../_lib/adminAuth.js";
 import { setCorsHeaders } from "../_lib/cors.js";
 import {
@@ -109,6 +110,12 @@ if (action === "delete") {
 
       const existing = await getCustomer(companyKey);
       if (!existing) return res.status(404).json({ error: "Customer not found." });
+
+      if (action === "addPreviewPack") {
+        if (!/^[a-z0-9_-]{1,80}$/.test(companyKey || "")) return res.status(400).json({error:"Invalid company key."});
+        const result = await addPreviewPack(existing.companyKey,req.body.quantity,req.body.reference);
+        return res.status(200).json({...result,usage:await getCustomerUsage(existing.companyKey)});
+      }
 
       const customer = await saveCustomer(deepMerge(existing, req.body || {}));
       return res.status(200).json({ customer });

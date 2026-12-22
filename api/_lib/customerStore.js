@@ -1,3 +1,4 @@
+import { readPackUsage, packUsedKey } from "./previewPacks.js";
 import { DEMO_ACCESS_PREFIX, resolveDemoAccess } from "./demoAccess.js";
 import { getRedis } from "./redisClient.js";
 
@@ -433,21 +434,15 @@ export async function deleteCustomer(companyKey) {
 export async function getCustomerUsage(companyKey, monthKey = getMonthKey()) {
   const redis = getRedis();
   const safeCompanyKey = cleanCompanyKey(companyKey);
-  const used = Number((await redis.get(usageKey(safeCompanyKey, monthKey))) || 0);
-
-  return {
-    companyKey: safeCompanyKey,
-    monthKey,
-    used
-  };
+  return {companyKey: safeCompanyKey, monthKey, ...await readPackUsage(redis,safeCompanyKey,monthKey,[usageKey(safeCompanyKey, monthKey)])};
 }
 
 export async function resetCustomerUsage(companyKey, monthKey = getMonthKey()) {
   const redis = getRedis();
   const safeCompanyKey = cleanCompanyKey(companyKey);
 
-  await redis.set(usageKey(safeCompanyKey, monthKey), 0);
-  await redis.del(limitEmailSentKey(safeCompanyKey, monthKey));
+  await redis.eval("for i=1,#KEYS do redis.call('SET',KEYS[i],0) end; return 1",[...[usageKey(safeCompanyKey, monthKey)],packUsedKey(safeCompanyKey,monthKey)],[]);
+  await redis.del(limitEmailSentKey(safeCompanyKey,monthKey));
 
   return getCustomerUsage(safeCompanyKey, monthKey);
 }
