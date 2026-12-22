@@ -32,12 +32,26 @@ function setNoStore(res) {
 }
 
 export default async function handler(req, res) {
-  if (setCorsHeaders(req, res)) return;
+  // Explicitly support authenticated PATCH preflight from the owner hub.
+  const ownerOrigins = ["https://admin.kpmvisuals.com","https://showroom.kpmvisuals.com","https://kitchen-visualizer-api.vercel.app","https://floor-coating-visualizer.vercel.app"];
+  if (ownerOrigins.includes(req.headers.origin)) {
+    res.setHeader("Access-Control-Allow-Origin", req.headers.origin);
+    res.setHeader("Access-Control-Allow-Methods","GET, POST, PATCH, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers","Content-Type, Authorization, X-Admin-Token");
+    res.setHeader("Vary","Origin");
+    if (req.method==="OPTIONS") return res.status(200).end();
+  } else if (setCorsHeaders(req, res, "GET, POST, PATCH, OPTIONS")) return;
   setNoStore(res);
   if (!requireAdmin(req, res)) return;
 
   try {
     if (req.method === "GET") {
+      if (req.query.companyKey !== undefined) {
+        const key = req.query.companyKey;
+        if(typeof key!=="string"||!/^[a-z0-9_-]{1,80}$/.test(key)) return res.status(400).json({error:"Invalid company key."});
+        const customer=await getCustomer(key);
+        return res.status(200).json({customer:customer||null});
+      }
       const monthKey = req.query.month || getMonthKey();
       const customers = await listCustomers();
       const usage = await Promise.all(
