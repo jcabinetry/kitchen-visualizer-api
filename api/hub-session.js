@@ -140,6 +140,10 @@ export default async function handler(req,res){
  try{
   const db=getRedis(), b=typeof req.body==="string"?JSON.parse(req.body):req.body||{}, action=b.action;
   const token=sessionToken(req);
+  if(["activityFeed","notificationFeed","markNotificationsRead"].includes(action)){
+   const record=token?await db.get(sessionKey(token)):null;if(!record||record.expiresAt<=Date.now())return res.status(401).json({error:"Owner session expired."});
+   try{return res.json(await serviceJson(SALES_API,mint(record).access.sales,{method:"POST",body:{action,...(action==="markNotificationsRead"?{ids:b.ids}:{})}}))}catch(e){return res.status(502).json({error:e.message||"Activity feed unavailable."})}
+  }
   if(["systemHealth","manageSaleAccess","reverseLinkedSale"].includes(action)){
    const record=token?await db.get(sessionKey(token)):null;if(!record||record.expiresAt<=Date.now())return res.status(401).json({error:"Owner session expired."});
    try{return res.json(action==="systemHealth"?await systemHealth(record,token,db):await manageSaleAccess(record,b))}catch(e){return res.status(409).json({error:e.message||"Operation could not be verified. Retry from Admin Hub."})}
