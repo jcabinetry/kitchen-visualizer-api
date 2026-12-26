@@ -1,0 +1,30 @@
+{
+  "id": "/kpm-admin.html",
+  "name": "KPM Admin",
+  "short_name": "KPM Admin",
+  "start_url": "/kpm-admin.html",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#061c37",
+  "theme_color": "#061c37",
+  "icons": [
+    {
+      "src": "/kpm-admin-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/kpm-admin-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/kpm-admin-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

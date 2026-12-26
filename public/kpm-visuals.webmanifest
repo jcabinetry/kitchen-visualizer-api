@@ -1,0 +1,30 @@
+{
+  "id": "/demo-portal.html",
+  "name": "KPM Visuals",
+  "short_name": "KPM Visuals",
+  "start_url": "/demo-portal.html",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#061c37",
+  "theme_color": "#061c37",
+  "icons": [
+    {
+      "src": "/kpm-visuals-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/kpm-visuals-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/kpm-visuals-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
