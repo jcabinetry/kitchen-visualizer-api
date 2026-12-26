@@ -9,19 +9,19 @@
   "theme_color": "#061c37",
   "icons": [
     {
-      "src": "/kpm-admin-192.png",
+      "src": "/kpm-admin-v2-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/kpm-admin-512.png",
+      "src": "/kpm-admin-v2-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/kpm-admin-maskable-512.png",
+      "src": "/kpm-admin-v2-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
