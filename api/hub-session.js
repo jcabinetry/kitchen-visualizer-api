@@ -62,6 +62,40 @@ async function serviceJson(url,token,{method="GET",body,origin,timeout=18000}={}
  const r=await fetch(url,{method,headers:{Authorization:"Bearer "+token,...(body?{"Content-Type":"application/json"}:{}),...(origin?{Origin:origin}:{})},...(body?{body:JSON.stringify(body)}:{}),redirect:"error",signal:AbortSignal.timeout(timeout)});
  const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(typeof j.error==="string"?j.error.slice(0,240):"Service returned HTTP "+r.status);return j;
 }
+// Preserve the existing legal document template and account scope. Sales stores a signed version immediately;
+// the owner-authorized archive copies that exact PDF into the same Documents/Drive store used elsewhere.
+const REP_INVITE_ACTIONS=new Set(["repInviteList","repInviteCreate","repInviteRevoke","repSignedAgreement","repInviteArchive"]);
+async function salesInviteAction(db,record,ownerToken,b){
+ const sales=body=>serviceJson(SALES_API,mint(record).access.sales,{method:"POST",body,timeout:20000});
+ const legal=body=>serviceJson(ADMIN_BASE+"/api/admin/legal-documents",ownerToken,{method:"POST",body,origin:ADMIN_BASE,timeout:18000});
+ if(b.action==="repInviteList")return sales({action:b.action});
+ if(b.action==="repInviteRevoke")return sales({action:b.action,id:b.id});
+ if(b.action==="repSignedAgreement")return sales({action:b.action,id:b.id});
+ if(b.action==="repInviteCreate"){
+  // Always fetch the live, owner-approved agreement from the existing Contracts library.
+  const r=await fetch(ADMIN_BASE+"/api/admin/legal-documents",{method:"POST",headers:{Authorization:"Bearer "+ownerToken,Origin:ADMIN_BASE,"Content-Type":"application/json"},body:JSON.stringify({action:"download",id:"sales"}),redirect:"error",signal:AbortSignal.timeout(15000)});
+  if(!r.ok||!String(r.headers.get("content-type")||"").startsWith("application/pdf"))throw Error("Sales representative agreement unavailable. Upload your approved PDF under Workspace → Contracts, then retry.");
+  const bytes=Buffer.from(await r.arrayBuffer());if(bytes.length>1024*1024)throw Error("Sales agreement must be under 1 MB.");
+  return sales({action:b.action,username:b.username,email:b.email,phone:b.phone,voiceEmail:b.voiceEmail,googleEmailReady:b.googleEmailReady,googleVoiceReady:b.googleVoiceReady,firstRate:b.firstRate,recurringRate:b.recurringRate,hours:b.hours,agreement:bytes.toString("base64")});
+ }
+ if(b.action==="repInviteArchive"){
+  const id=String(b.id||"");if(!/^[a-f0-9-]{36}$/.test(id))throw Error("Invalid representative.");
+  const lock=PREFIX+"rep-agreement-archive:"+id,value=randomBytes(16).toString("hex");
+  if(!await db.set(lock,value,{nx:true,ex:120}))throw Error("Agreement archive is already running. Refresh in a moment.");
+  try{
+   const j=await sales({action:"repSignedAgreement",id}),a=j.account,f=j.file;
+   if(!j.ok||!a||a.kind!=="sales"||a.id!==id||!a.createdAt||!f||!(/^[a-f0-9]{64}$/.test(f.sha))||typeof f.data!=="string"||f.data.length>Math.ceil(2*1024*1024/3)*4)throw Error("Invalid signed agreement.");
+   const signed=Buffer.from(f.data,"base64");if(sha(signed)!==f.sha)throw Error("Signed agreement hash mismatch.");
+   const listed=await legal({action:"profileList",account:a});
+   let file=(listed.files||[]).find(d=>d.sha===f.sha);
+   if(!file){const uploaded=await legal({action:"profileUpload",account:a,filename:f.filename,data:f.data});file=uploaded.file;}
+   if(!file||file.sha!==f.sha||!(/^[a-f0-9-]{36}$/.test(file.id||"")))throw Error("Documents storage could not confirm the signed PDF. Retry archive.");
+   const marked=await sales({action:"repAgreementArchived",id,sha:f.sha,documentId:file.id});if(!marked.ok)throw Error("Archive saved but confirmation pending. Retry archive.");
+   return {ok:true,id,documentId:file.id};
+  }finally{await db.eval("if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) end; return 0",[lock],[value]).catch(()=>{})}
+ }
+ throw Error("Unknown invitation action.");
+}
 function saleAccessReceipt(id,change,operation){
  const now=Math.floor(Date.now()/1000),claims=Buffer.from(JSON.stringify({typ:"sale-access-receipt",aud:"sales",id,requestId:change.requestId,companyKey:change.companyKey,target:change.target,operation,iat:now,exp:now+60})).toString("base64url"),unsigned="kpm-sale-access1."+claims;
  const key=createPrivateKey({key:Buffer.from(process.env.KPM_HUB_SIGNING_PRIVATE_KEY,"base64"),format:"der",type:"pkcs8"});
@@ -140,6 +174,12 @@ export default async function handler(req,res){
  try{
   const db=getRedis(), b=typeof req.body==="string"?JSON.parse(req.body):req.body||{}, action=b.action;
   const token=sessionToken(req);
+  if(REP_INVITE_ACTIONS.has(action)){
+   const record=token?await db.get(sessionKey(token)):null;
+   if(!record||record.expiresAt<=Date.now())return res.status(401).json({error:"Owner session expired."});
+   try{return res.json(await salesInviteAction(db,record,token,b))}
+   catch(e){return res.status(409).json({error:e.message||"Representative onboarding request failed."})}
+  }
   if(["crmCommunicationAccounts","crmCommunicationSettings"].includes(action)){
    const record=token?await db.get(sessionKey(token)):null;
    if(!record||record.expiresAt<=Date.now())return res.status(401).json({error:"Owner session expired."});
