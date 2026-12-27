@@ -267,6 +267,26 @@ function payDate(n){return Number.isFinite(n)&&n>0?new Date(n*1000).toLocaleDate
 function payStripeLink(kind,id){if(typeof id!=="string"||!(/^[A-Za-z0-9_]+$/).test(id))return "—";const a=quickNode("a","","View in Stripe");a.href="https://dashboard.stripe.com/"+(payResult.mode==="test"?"test/":"")+kind+"/"+id;a.target="_blank";a.rel="noopener noreferrer";return a;}
 function payTable(id,headers,rows){const box=$(id);box.replaceChildren();if(!rows.length){box.append(quickNode("p","muted","No records found."));return;}const table=document.createElement("table"),head=table.createTHead(),hr=head.insertRow();for(const title of headers){const th=quickNode("th","",title);th.scope="col";hr.append(th);}const tbody=table.createTBody();for(const row of rows){const tr=tbody.insertRow();for(const cell of row){const td=tr.insertCell();if(cell instanceof Node)td.append(cell);else td.textContent=cell??"—";}}box.append(table);}
 function payCustomerName(row){const c=payResult.customers.find(x=>x.id===row.customer);return [c?.name||row.name,c?.email||row.email].filter(Boolean).join(" · ")||row.customer||"Guest payment";}
+let crmStripeFetching=false;
+window.addEventListener("message",async e=>{
+ if(!session||e.origin!==SALES||e.source!==frames.get("sales")?.contentWindow||e.data?.type!=="kpm-owner-crm-stripe-request-v1"||typeof e.data.requestId!=="string"||e.data.requestId.length>100)return;
+ const reply={type:"kpm-owner-crm-stripe-result-v1",requestId:e.data.requestId},source=e.source;
+ const send=data=>{if(session&&source===frames.get("sales")?.contentWindow)source.postMessage({...reply,...data},SALES)};
+ if(crmStripeFetching){send({ok:false,error:"A billing refresh is already running."});return}
+ crmStripeFetching=true;
+ try{
+  if(!payResult||Date.now()-Date.parse(payResult.asOf)>30000)await loadPayments();
+  const j=payResult;if(!j||!Array.isArray(j.subscriptions)){send({ok:false,error:"Stripe billing is unavailable. Check the Payment Manager."});return}
+  const subs=j.subscriptions,active=subs.filter(x=>x.status==="active");let fixedMonthlyCents=0,excluded=0;
+  for(const sub of active){if(!sub.plans?.length){excluded++;continue}
+   for(const plan of sub.plans){const count=Number(plan.intervalCount),qty=Number(plan.quantity),amount=plan.amount,factor={month:1,year:1/12,week:52/12,day:365.2425/12}[plan.interval];
+    if(plan.currency!=="usd"||!Number.isFinite(amount)||amount<0||!Number.isFinite(qty)||qty<=0||!Number.isFinite(count)||count<1||!factor){excluded++;continue}
+    fixedMonthlyCents+=amount*qty*factor/count;
+   }
+  }
+  send({ok:true,summary:{mode:j.mode,asOf:j.asOf,partial:!!j.partial?.length,active:active.length,pastDue:subs.filter(x=>["past_due","unpaid"].includes(x.status)).length,cancelScheduled:subs.filter(x=>["active","trialing"].includes(x.status)&&x.cancelAtPeriodEnd).length,canceled:subs.filter(x=>x.status==="canceled").length,fixedMonthlyCents,excluded}});
+ }catch{send({ok:false,error:"Stripe billing is unavailable. Check the Payment Manager."})}finally{crmStripeFetching=false}
+});
 function payRenderCustomers(){if(!payResult)return;const q=$("paySearch").value.trim().toLowerCase();payTable("payCustomers",["Stripe customer","Email","Possible KPM account matches","Stripe"],payResult.customers.filter(c=>[c.name,c.email,c.id].join(" ").toLowerCase().includes(q)).map(c=>{const matches=payMatches[String(c.email||"").trim().toLowerCase()]||[];return [c.name||c.id,c.email||"—",matches.length?matches.join(" / ")+" — verify":"No email match found",payStripeLink("customers",c.id)]}));}
 function payRender(j){payResult=j;$("hubBillingStatus").textContent=(j.mode==="test"?"Stripe test data":"Stripe live data")+" · "+$("payMonth").value+(j.partial?.length?" · partial results":"");hubUpdateSales();const metrics=$("payMetrics");metrics.replaceChildren();for(const [label,value,note] of [["Gross captured",payTotals(j.summary.gross),"Selected month · before refunds/fees"],["Refunded on these charges",payTotals(j.summary.refunds),"Lifetime refunds"],["Open invoice balance",payTotals(j.summary.unpaid),"Current snapshot"],["Active subscriptions",j.summary.active,"Current snapshot"],["Past due / unpaid",j.summary.pastDue,"Current snapshot"]]){const card=quickNode("article","metric");card.append(quickNode("span","",label),quickNode("strong","",String(value)),quickNode("small","",note));metrics.append(card);}
 payRenderCustomers();payTable("payCharges",["Date (UTC)","Customer","Amount","Refunded","Status","Stripe"],j.payments.map(x=>[payDate(x.date),payCustomerName(x),payMoney(x.amount,x.currency),payMoney(x.refunded,x.currency),x.status==="succeeded"&&!x.capturedFlag?"Authorized / not captured":x.status,payStripeLink("payments",x.id)]));
