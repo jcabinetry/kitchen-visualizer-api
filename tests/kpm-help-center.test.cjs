@@ -1,9 +1,9 @@
 const assert=require("node:assert/strict"),fs=require("fs"),vm=require("vm");
-require("../public/kpm-help-content.js");require("../public/kpm-help-center.js");
+require("../public/kpm-help-content.js");require("../public/kpm-help-extra.js");require("../public/kpm-help-center.js");
 const {articles,categories,routes,externals}=KPMHelpContent;
 const {find,mount}=KPMHelpCenter;
 const html=fs.readFileSync("public/kpm-admin.html","utf8"),css=fs.readFileSync("public/kpm-help.css","utf8");
-assert(articles.length>=80);
+assert(articles.length>=140);
 assert.equal(new Set(articles.map(a=>a.id)).size,articles.length);
 const catIds=new Set(categories.map(c=>c[0]));
 const validRoutes=new Set([...Object.keys(routes),...Object.keys(externals)]);
@@ -25,8 +25,18 @@ const cases=[
  ["google account creation","google-provision"],["when does monthly usage reset","quota"],["connect stripe","stripe"],["qr scan","qr"],["what if a preview fails","quota"]
 ];
 for(const [q,id] of cases){const r=find(q);assert.equal(r.results[0]?.id,id,q);}
+// Every authored question is a precision contract, not merely a token hit.
+let authoredQuestions=0;
+for(const a of articles){
+ assert(a.questions?.length>=1,a.id+" missing question variants");
+ if(a.before){assert(a.before.length&&a.verify?.length&&a.troubles?.length);}
+ for(const q of a.questions){assert.equal(find(q).results[0]?.id,a.id,"Question: "+q);authoredQuestions++;}
+}
+const paraphrases=require("./kpm-help-paraphrases.cjs");
+for(const [query,id] of paraphrases)assert.equal(find(query).results[0]?.id,id,"Paraphrase: "+query);
+assert(find("how do i add a new sales rep").results.every(a=>a.category==="reps"),"Do not mix prospect articles into new-rep results");
 assert.deepEqual(find("gibberish blarghzy").results,[]);
-assert(find("onboard impossibleunknownword").partial);
+assert.equal(find("onboard impossibleunknownword").results.length,0);
 assert(find("","floor").results.every(a=>a.category==="floor"));
 assert(find("","","communication-accounts").results.some(a=>a.id==="communications"));
 assert(find("","","floor-catalog").results.some(a=>a.id==="floor-metallic"));
@@ -47,15 +57,22 @@ const example=new E("button");example.dataset.helpExample="Google Voice license"
 const root=new E();root.querySelector=k=>els[k.match(/data-help-([^\]]+)/)[1]];root.querySelectorAll=()=>[example];
 const nav=[];
 const api=mount(root,{navigate:view=>nav.push(view)});
-api.open();assert.equal(els.results.children.length,12);assert.match(els.status.textContent,/81 guides/);
+api.open();assert.equal(els.results.children.length,12);assert.match(els.status.textContent,new RegExp(articles.length+" guides"));
 els.more.click();assert.equal(els.results.children.length,24);
+els.search.value="how do i add a new sales rep";els.search.listeners.input();
+assert.match(els.detail.textContent,/How to add a new sales rep/);
+assert.match(els.detail.textContent,/Before you start/);assert.match(els.detail.textContent,/How to know it worked/);assert.match(els.detail.textContent,/If something goes wrong/);
+assert.match(els.results.children[0].textContent,/Best match/);
+assert.match(els.detail.textContent,/Preview completed agreement/);
+
 els.search.value="add preview pack";els.search.listeners.input();
-assert.match(els.detail.textContent,/Add purchased preview packs/);
+assert.match(els.detail.textContent,/add more previews to a customer/i);
 assert.match(els.detail.textContent,/WhoOwner/);assert.match(els.detail.textContent,/Step-by-step instructions/);
 const buttons=els.detail.children.find(x=>x.className==="kh-actions");buttons.children[0].click();assert.deepEqual(nav,["customers"]);
 example.click();assert.match(els.detail.textContent,/Check an existing Google account/);
 api.forScreen("floor-catalog");assert.match(els.context.textContent,/Floor catalogs/);
 assert(els.results.children.some(x=>x.textContent.includes("Create metallic epoxy")));
+els.search.value="how do i add a new sales rep";els.search.listeners.input();assert.match(els.detail.textContent,/How to add a new sales rep/);assert(els.context.hidden);
 els.reset.click();assert.equal(els.search.value,"");assert(els.context.hidden);
 els.categories.children.find(x=>x.textContent.startsWith("Sales team & onboarding")).click();
 assert(els.results.children.every(x=>x.textContent.includes("Sales team & onboarding")));
@@ -63,4 +80,4 @@ els.search.value="zzzx unknownthing";els.search.listeners.input();assert.match(e
 assert.match(html,/data-view="help"/);assert.match(html,/location.hash==="#help"\?"help"/);assert.match(html,/helpCenter\.forScreen\(current\);show\("help"\)/);
 assert.match(html,/\$\("hubHelpCenter"\)\.hidden=view!=="help"/);assert.match(css,/@media\(max-width:850px\).*grid-template-columns:1fr/);
 const inline=html.slice(html.indexOf('<script>\n"use strict";')+8,html.lastIndexOf("</script>"));new vm.Script(inline);
-console.log(articles.length+" guides, "+categories.length+" topics, all internal routes and search fixtures verified; UI mock search, filter, page, context, reset and navigation passed.");
+console.log(articles.length+" guides, "+categories.length+" topics, "+authoredQuestions+" authored question rankings, "+paraphrases.length+" independent paraphrases, all internal routes; UI mock search, filter, page, context, reset and navigation passed.");

@@ -45,3 +45,11 @@
 #hubHelpCenter button:hover,#hubHelpCenter a:hover{filter:brightness(.96)}
 @media(max-width:850px){.kh-layout{grid-template-columns:1fr}.kh-hero{padding:18px}.kh-list-panel{padding:12px}.kh-result-summary{display:none}.kh-results{grid-template-columns:repeat(2,minmax(0,1fr))}.kh-facts{grid-template-columns:1fr}.kh-detail{padding:17px}}
 @media(max-width:480px){.kh-results{grid-template-columns:1fr}.kh-hero{padding:14px}.kh-searchbar{flex-wrap:wrap}.kh-searchbar input{min-width:170px}.kh-topics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.kh-detail{padding:14px}}
+.kh-checklist{margin:0 0 18px;padding:0 0 0 22px;line-height:1.55}
+.kh-checklist li{padding:5px 0 5px 3px}
+.kh-verification{background:#f1f8f4;border:1px solid #c9e0d1;border-radius:10px;padding:12px 15px 12px 32px}
+.kh-verification li::marker{color:#207044;font-weight:700}
+.kh-troubles{display:grid;gap:8px;margin:0 0 16px}
+.kh-troubles details{border:1px solid #d5e0eb;background:#f8fbfe;border-radius:9px;padding:10px 12px}
+.kh-troubles summary{cursor:pointer;color:#144f80;font-weight:700;line-height:1.4}
+.kh-troubles p{margin:8px 0 1px;line-height:1.55;font-size:.94rem}
