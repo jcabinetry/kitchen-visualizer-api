@@ -20,6 +20,9 @@
   "functions": {
     "api/hub-session.js": {
       "maxDuration": 60
+    },
+    "api/admin/google-provisioning.js": {
+      "maxDuration": 60
     }
   },
   "redirects": [

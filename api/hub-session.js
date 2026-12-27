@@ -64,19 +64,24 @@ async function serviceJson(url,token,{method="GET",body,origin,timeout=18000}={}
 }
 // Preserve the existing legal document template and account scope. Sales stores a signed version immediately;
 // the owner-authorized archive copies that exact PDF into the same Documents/Drive store used elsewhere.
-const REP_INVITE_ACTIONS=new Set(["repInviteList","repInviteCreate","repInviteRevoke","repSignedAgreement","repInviteArchive"]);
+const REP_INVITE_ACTIONS=new Set(["repInviteList","repInviteCreate","repInviteRevoke","repSignedAgreement","repInviteArchive","repGoogleRetry"]);
 async function salesInviteAction(db,record,ownerToken,b){
  const sales=body=>serviceJson(SALES_API,mint(record).access.sales,{method:"POST",body,timeout:20000});
  const legal=body=>serviceJson(ADMIN_BASE+"/api/admin/legal-documents",ownerToken,{method:"POST",body,origin:ADMIN_BASE,timeout:18000});
  if(b.action==="repInviteList")return sales({action:b.action});
+ if(b.action==="repGoogleRetry")return serviceJson(SALES_API,mint(record).access.sales,{method:"POST",body:{action:b.action,id:b.id},timeout:52000});
  if(b.action==="repInviteRevoke")return sales({action:b.action,id:b.id});
  if(b.action==="repSignedAgreement")return sales({action:b.action,id:b.id});
  if(b.action==="repInviteCreate"){
+  if(b.autoGoogle||b.autoVoice){
+   const g=await serviceJson(ADMIN_BASE+"/api/admin/google-provisioning",ownerToken,{method:"POST",body:{action:"status"},origin:ADMIN_BASE,timeout:10000});
+   if(!g.connected||!g.webhookReady)throw Error("Connect Google administrator access before approving automatic Google setup.");
+  }
   // Always fetch the live, owner-approved agreement from the existing Contracts library.
   const r=await fetch(ADMIN_BASE+"/api/admin/legal-documents",{method:"POST",headers:{Authorization:"Bearer "+ownerToken,Origin:ADMIN_BASE,"Content-Type":"application/json"},body:JSON.stringify({action:"download",id:"sales"}),redirect:"error",signal:AbortSignal.timeout(15000)});
   if(!r.ok||!String(r.headers.get("content-type")||"").startsWith("application/pdf"))throw Error("Sales representative agreement unavailable. Upload your approved PDF under Workspace → Contracts, then retry.");
   const bytes=Buffer.from(await r.arrayBuffer());if(bytes.length>1024*1024)throw Error("Sales agreement must be under 1 MB.");
-  return sales({action:b.action,username:b.username,email:b.email,phone:b.phone,voiceEmail:b.voiceEmail,googleEmailReady:b.googleEmailReady,googleVoiceReady:b.googleVoiceReady,firstRate:b.firstRate,recurringRate:b.recurringRate,hours:b.hours,agreement:bytes.toString("base64")});
+  return sales({action:b.action,username:b.username,email:b.email,phone:b.phone,voiceEmail:b.voiceEmail,googleEmailReady:b.googleEmailReady,googleVoiceReady:b.googleVoiceReady,autoGoogle:b.autoGoogle===true,autoVoice:b.autoVoice===true,firstRate:b.firstRate,recurringRate:b.recurringRate,hours:b.hours,agreement:bytes.toString("base64")});
  }
  if(b.action==="repInviteArchive"){
   const id=String(b.id||"");if(!/^[a-f0-9-]{36}$/.test(id))throw Error("Invalid representative.");

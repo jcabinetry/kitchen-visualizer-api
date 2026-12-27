@@ -1,11 +1,11 @@
 const fs=require("fs"),vm=require("vm"),assert=require("node:assert/strict");
 const src=fs.readFileSync("public/kpm-admin.html","utf8"),part=src.slice(src.indexOf("// Native owner onboarding page."),src.indexOf('$("signOut").addEventListener("click",signOut);'));
 class E{constructor(tag){this.tagName=tag;this.children=[];this.listeners={};this.value="";this.checked=false;this.hidden=false;this._text="";this.disabled=false}append(...xs){this.children.push(...xs)}replaceChildren(...xs){this.children=xs;this._text=""}get textContent(){return this._text+this.children.map(x=>x.textContent).join(" ")}set textContent(v){this._text=v;this.children=[]}addEventListener(k,v){this.listeners[k]=v}reset(){for(const el of Object.values(this.elements))el.value=""}select(){}}
-const ids=Object.fromEntries([...src.matchAll(/id="(repInvite[^"]+)"/g)].map(m=>[m[1],new E("div")]));
-ids.repInviteForm.elements=Object.fromEntries(["username","email","phone","voiceEmail","googleEmailReady","googleVoiceReady","firstRate","recurringRate","hours"].map(k=>[k,new E("input")]));
+const ids=Object.fromEntries([...src.matchAll(/id="((?:repInvite|gp)[^"]+)"/g)].map(m=>[m[1],new E("div")]));
+ids.repInviteForm.elements=Object.fromEntries(["username","email","phone","voiceEmail","googleEmailReady","googleVoiceReady","autoGoogle","autoVoice","firstRate","recurringRate","hours"].map(k=>[k,new E("input")]));
 const f=ids.repInviteForm.elements;f.username.value="rep";f.email.value="rep@ex.test";f.firstRate.value="50";f.recurringRate.value="10";f.hours.value="72";f.googleEmailReady.checked=true;
 let created=[],copied="",archived=[],list=[],completed=[];
-const ctx=vm.createContext({$:(id)=>ids[id],quickNode:(tag,cls,t)=>{const e=new E(tag);if(t)e.textContent=t;return e},v2Btn:(label,fn)=>{const e=new E("button");e.textContent=label;e.onclick=fn;return e},session:{},current:"rep-invitations",navigator:{clipboard:{writeText:async s=>{copied=s}}},console,request:async(action,b)=>{
+const ctx=vm.createContext({$:(id)=>ids[id],quickNode:(tag,cls,t)=>{const e=new E(tag);if(t)e.textContent=t;return e},v2Btn:(label,fn)=>{const e=new E("button");e.textContent=label;e.onclick=fn;return e},session:{},tabToken:"",URLSearchParams,location:{search:""},fetch:async()=>({ok:true,json:async()=>({connected:true,webhookReady:true})}),current:"rep-invitations",navigator:{clipboard:{writeText:async s=>{copied=s}}},console,request:async(action,b)=>{
  if(action==="repInviteCreate"){created.push(b);list=[{id:"id",username:b.username,businessEmail:b.email,status:"pending",firstRate:b.firstRate,recurringRate:b.recurringRate,expiresAt:Date.now()+100000}];return {ok:true,url:"https://sales.kpmvisuals.com/rep-onboarding.html#"+"a".repeat(64)}}
  if(action==="repInviteList")return {ok:true,invites:list,completed};
  if(action==="repInviteArchive"){archived.push(b.id);return {ok:true,documentId:"doc"}}
