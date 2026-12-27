@@ -1,1 +1,7 @@
-<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Molly's School Planner</title><script>location.replace((location.hostname==='admin.kpmvisuals.com'?'/kpm-admin.html':'/academic-planner.html')+location.search+location.hash)</script><noscript><p>JavaScript is required. <a href="/kpm-admin.html">Open KPM Admin Hub</a> or <a href="/academic-planner.html">Open school planner</a>.</p></noscript>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KPM · Open application</title>
+<script>
+const host=location.hostname.toLowerCase();
+const path=host==='demo.kpmvisuals.com'?'/demo-portal.html':host==='admin.kpmvisuals.com'||host==='www.admin.kpmvisuals.com'?'/kpm-admin.html':'/academic-planner.html';
+location.replace(path+location.search+location.hash);
+</script></head><body><noscript><p>JavaScript is required. <a href="/demo-portal.html">Open KPM Demo Center</a>, <a href="/kpm-admin.html">Open KPM Admin Hub</a> or <a href="/academic-planner.html">Open school planner</a>.</p></noscript></body></html>

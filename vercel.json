@@ -11,16 +11,6 @@
       "has": [
         {
           "type": "host",
-          "value": "demo.kpmvisuals.com"
-        }
-      ],
-      "destination": "/demo-portal.html"
-    },
-    {
-      "source": "/",
-      "has": [
-        {
-          "type": "host",
           "value": "admin.kpmvisuals.com"
         }
       ],
@@ -31,5 +21,40 @@
     "api/hub-session.js": {
       "maxDuration": 60
     }
-  }
+  },
+  "redirects": [
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "demo.kpmvisuals.com"
+        }
+      ],
+      "destination": "/demo-portal.html",
+      "permanent": false
+    },
+    {
+      "source": "/index.html",
+      "has": [
+        {
+          "type": "host",
+          "value": "demo.kpmvisuals.com"
+        }
+      ],
+      "destination": "/demo-portal.html",
+      "permanent": false
+    },
+    {
+      "source": "/academic-planner.html",
+      "has": [
+        {
+          "type": "host",
+          "value": "demo.kpmvisuals.com"
+        }
+      ],
+      "destination": "/demo-portal.html",
+      "permanent": false
+    }
+  ]
 }
