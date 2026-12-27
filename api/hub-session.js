@@ -81,8 +81,9 @@ async function salesInviteAction(db,record,ownerToken,b){
   const r=await fetch(ADMIN_BASE+"/api/admin/legal-documents",{method:"POST",headers:{Authorization:"Bearer "+ownerToken,Origin:ADMIN_BASE,"Content-Type":"application/json"},body:JSON.stringify({action:"download",id:"sales"}),redirect:"error",signal:AbortSignal.timeout(15000)});
   if(!r.ok||!String(r.headers.get("content-type")||"").startsWith("application/pdf"))throw Error("Sales representative agreement unavailable. Upload your approved PDF under Workspace → Contracts, then retry.");
   const bytes=Buffer.from(await r.arrayBuffer());if(bytes.length>1024*1024)throw Error("Sales agreement must be under 1 MB.");
-  if(b.action.startsWith("repCompensation"))return sales({action:b.action,agreement:bytes.toString("base64"),settings:b.settings,settingsRevision:b.settingsRevision,firstRate:b.firstRate,recurringRate:b.recurringRate});
-  return sales({action:b.action,settingsRevision:b.settingsRevision,companySign:b.companySign===true,existingRepId:b.existingRepId||"",username:b.username,email:b.email,phone:b.phone,voiceEmail:b.voiceEmail,googleEmailReady:b.googleEmailReady,googleVoiceReady:b.googleVoiceReady,autoGoogle:b.autoGoogle===true,autoVoice:b.autoVoice===true,firstRate:b.firstRate,recurringRate:b.recurringRate,hours:b.hours,agreement:bytes.toString("base64")});
+  const individual={representativeName:b.representativeName,terms:b.terms,existingRepId:b.existingRepId||"",username:b.username,email:b.email,phone:b.phone,voiceEmail:b.voiceEmail,googleEmailReady:b.googleEmailReady,googleVoiceReady:b.googleVoiceReady,autoGoogle:b.autoGoogle===true,autoVoice:b.autoVoice===true,firstRate:b.firstRate,recurringRate:b.recurringRate,hours:b.hours};
+  if(b.action.startsWith("repCompensation"))return sales({action:b.action,agreement:bytes.toString("base64"),settings:b.settings,settingsRevision:b.settingsRevision,...individual});
+  return sales({action:b.action,settingsRevision:b.settingsRevision,reviewProof:b.reviewProof,companySign:b.companySign===true,...individual,agreement:bytes.toString("base64")});
  }
  if(b.action==="repInviteArchive"){
   const id=String(b.id||"");if(!/^[a-f0-9-]{36}$/.test(id))throw Error("Invalid representative.");

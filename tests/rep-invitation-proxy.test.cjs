@@ -9,7 +9,7 @@ const deps={PREFIX:"owner:",SALES_API:"sales",ADMIN_BASE:"https://admin.kpmvisua
 },serviceJson:async(url,token,opt)=>{
  const b=opt.body;calls.push({url,token,b});if(url==="sales"){
   assert.equal(token,"sales-token");
-  if(b.action==="repInviteCreate"){assert.equal(b.agreement,template.toString("base64"));assert.equal(b.username,"rep");assert.equal(b.untrusted,undefined);return {ok:true,url:"test"}}
+  if(b.action==="repInviteCreate"){assert.equal(b.agreement,template.toString("base64"));assert.equal(b.username,"rep");assert.equal(b.untrusted,undefined);assert.equal(b.representativeName,"Test Rep");assert.equal(b.terms.pay,"Fixture pay");assert.equal(b.reviewProof,"proof");return {ok:true,url:"test"}}
   if(b.action==="repSignedAgreement")return {ok:true,account:{kind:"sales",id,name:"Rep",createdAt:"2026-12-27T00:00:00Z"},file:{filename:"signed.pdf",data:signed.toString("base64"),sha:sha(signed)}};
   if(b.action==="repAgreementArchived"){assert.equal(b.sha,sha(signed));assert.equal(b.documentId,documentId);if(failMark)throw Error("Network error");return {ok:true}}
  }
@@ -20,7 +20,7 @@ const deps={PREFIX:"owner:",SALES_API:"sales",ADMIN_BASE:"https://admin.kpmvisua
 }};
 const run=new Function(...Object.keys(deps),part+";return salesInviteAction;")(...Object.values(deps));
 const db={set:async()=>{if(lock)return null;lock=true;return "OK"},eval:async()=>{lock=false;return 1}};
-(async()=>{await run(db,{},"owner-session",{action:"repInviteCreate",username:"rep",untrusted:"injected",agreement:"bad"});
+(async()=>{await run(db,{},"owner-session",{action:"repInviteCreate",username:"rep",representativeName:"Test Rep",terms:{pay:"Fixture pay"},reviewProof:"proof",untrusted:"injected",agreement:"bad"});
  failMark=true;await assert.rejects(run(db,{},"owner-session",{action:"repInviteArchive",id}),/Network error/);assert.equal(files.length,1);assert.equal(lock,false);
  failMark=false;const result=await run(db,{},"owner-session",{action:"repInviteArchive",id});assert.equal(result.documentId,documentId);assert.equal(files.length,1);assert.equal(calls.filter(c=>c.b.action==="profileUpload").length,1);
  assert.match(src,/if\(REP_INVITE_ACTIONS.has\(action\)\)\{[\s\S]*?record.expiresAt<=Date.now\(\)/);
