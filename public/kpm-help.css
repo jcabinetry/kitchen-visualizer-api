@@ -53,3 +53,28 @@
 .kh-troubles details{border:1px solid #d5e0eb;background:#f8fbfe;border-radius:9px;padding:10px 12px}
 .kh-troubles summary{cursor:pointer;color:#144f80;font-weight:700;line-height:1.4}
 .kh-troubles p{margin:8px 0 1px;line-height:1.55;font-size:.94rem}
+.kh-paths{margin:0 0 18px;padding:16px;border:1px solid var(--kh-border);border-radius:14px;background:#fff}
+.kh-paths h2{font-size:1.15rem;margin:0 0 13px}
+.kh-path-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+.kh-path{padding:13px;border:1px solid #d2e2ef;border-radius:10px;background:#f7fbff;min-width:0}
+.kh-path h3{margin:0 0 6px;font-size:.98rem}
+.kh-path p{color:#496075;font-size:.88rem;line-height:1.45;margin:0 0 12px}
+.kh-path details{margin-top:10px;font-size:.85rem}
+.kh-path summary{color:#075994;cursor:pointer;font-weight:650}
+.kh-path-list{display:grid;gap:1px}
+.kh-control-panel{background:#fff;border:1px solid var(--kh-border);border-radius:12px;padding:12px 14px;margin:0 0 16px}
+.kh-control-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.kh-control-title{font-weight:740;color:#143d61}
+.kh-control-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(235px,1fr));gap:8px;margin-top:13px}
+.kh-control-item{padding:12px;background:#f3f8fd;border:1px solid #dbe8f2;border-radius:9px;min-width:0;display:flex;flex-direction:column;gap:5px}
+.kh-control-item strong{font-size:.94rem;color:#0b4b7c}
+.kh-control-item p{margin:0;font-size:.88rem;line-height:1.45}
+.kh-control-item small{color:#52697b;font-size:.79rem;line-height:1.35}
+.kh-control-item button{margin-top:auto}
+.kh-field-list{display:grid;grid-template-columns:1fr;gap:0;margin:0 0 18px;border:1px solid var(--kh-border);border-radius:10px;overflow:hidden}
+.kh-field-list div{display:grid;grid-template-columns:minmax(120px,0.7fr) minmax(0,1.3fr);gap:10px;border-bottom:1px solid #dbe5ed;padding:10px 12px}
+.kh-field-list div:nth-child(odd){background:#f6faff}
+.kh-field-list div:last-child{border-bottom:0}
+.kh-field-list dt{font-size:.89rem;font-weight:740;color:#0b568c}
+.kh-field-list dd{margin:0;font-size:.88rem;line-height:1.45}
+@media(max-width:600px){.kh-path-grid,.kh-control-list{grid-template-columns:1fr}.kh-field-list div{grid-template-columns:1fr}}
