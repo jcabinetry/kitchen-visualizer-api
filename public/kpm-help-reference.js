@@ -6,7 +6,7 @@ const map=new Map(d.articles.map(a=>[a.id,a]));
 const add=(id,category,title,summary,who,where,actions,before,steps,verify,troubles,questions,fields,note="")=>{
  const a={id,category,title,summary,who,when:"When using or troubleshooting this specific feature.",where,actions,before,steps,verify,troubles,questions,fields,keywords:[...questions,...fields.map(x=>x[0])].join(" "),note};d.articles.push(a);map.set(id,a);
 };
-d.externals["external:sales-training"]={name:"Sales training",url:"https://sales.kpmvisuals.com/#training"};
+d.externals["external:sales-training"]={name:"Sales training",url:"https://sales.kpmvisuals.com/sales.html#training"};
 const owner="KPM owner",rep="Sales representative",both="Owner or representative as authorized",cat="Owner / catalog manager";
 const ext=["external:sales","Open sales rep portal"],team=["sales-team","Open Team"],customer=["customers","Open customer directory"],cab=["cabinet","Cabinet admin"],floor=["floor","Floor admin"],cCat=["cabinet-catalog","Cabinet catalog manager"],fCat=["floor-catalog","Floor catalog manager"];
 add("private-practice-demo","demos","Launch a private sales practice visualizer (30-minute session)","Open one of four internal practice/demo editions without creating a prospect invitation.",rep,"Sales rep portal → Demo Center → Private Sales Demo Center.",[ext,team],["Active representative account and remaining rep demo AI request allowance."],[
