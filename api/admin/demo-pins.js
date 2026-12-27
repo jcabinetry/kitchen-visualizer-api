@@ -1,4 +1,6 @@
-import { timingSafeEqual } from "node:crypto";
+import { timingSafeEqual, createHmac } from "node:crypto";
+import { getRedis } from "../_lib/redisClient.js";
+import { getCustomerUsage } from "../_lib/customerStore.js";
 import { DEMO_PRODUCT } from "../_lib/demoAccess.js";
 import { requireAdmin } from "../_lib/adminAuth.js";
 import { setCorsHeaders } from "../_lib/cors.js";
@@ -33,7 +35,22 @@ export default async function handler(req, res) {
     if(req.method!=="POST")return res.status(403).json({error:"Sales issuance only."});
     if(req.body?.action==="status"){
       const record=await getDemoPin(normalizeDemoPin(req.body.pin));
-      return res.json({active:!!record&&record.source==="sales"&&record.status==="active"});
+      const active=!!record&&record.source==="sales"&&record.status==="active";
+      if(!active)return res.json({active:false});
+      const result={active:true,limit:Number(record.previewLimit??10)};
+      // Read engagement only; never issue an access key or start a preview.
+      try{
+        const secret=process.env.KPM_DEMO_SIGNING_SECRET||process.env.ADMIN_API_TOKEN||process.env.ADMIN_TOKEN;
+        if(secret){
+          const key="kpm-demo-"+createHmac("sha256",secret).update(JSON.stringify([record.pin,record.createdAt])).digest("hex").slice(0,48);
+          const link=await getRedis().get("visualizer:demo-access:"+key);
+          if(link&&link.pin===record.pin&&link.createdAt===record.createdAt){
+            result.opened=true;const usage=await getCustomerUsage(key,record.createdAt.slice(0,7));
+            if(Number.isFinite(Number(usage.used)))result.used=Number(usage.used);
+          }else{result.opened=false;result.used=0}
+        }
+      }catch{}
+      return res.json(result);
     }
     if(req.body?.action||Number(req.body?.durationHours)!==24||Number(req.body?.previewLimit??10)!==10)return res.status(400).json({error:"Sales invitations are limited to 24 hours and 10 previews."});
   }else if (!requireAdmin(req, res)) return;
