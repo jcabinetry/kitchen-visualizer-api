@@ -38,6 +38,8 @@ function intent(raw){
  const rep=has(/\brep\b/), customer=has(/\b(customer|company|client|subscriber|account)\b/);
  const add=has(/\b(add|create|new|register|set up|setup|onboard|invite|bring on|start|make)\b/);
  const issue=has(/\b(not|not working|can t|cant|cannot|fail|failed|missing|won t|wont|still|error|invalid)\b/);
+ if(has(/\b(training|academy|lesson)\b/)&&rep&&has(/\b(progress|complete|completed|passed|status|track|check|view|see)\b/))return "sales-academy-owner";
+ if(has(/\b(sales academy|sales training|rep training|training lesson|training course)\b/)&&has(/\b(start|resume|open|find|pass|where|practice|lesson)\b/))return "sales-academy";
  if(has(/\b(first time|brand new|never used|new to|new and|learn|training|train|teach)\b/)&&has(/\b(kpm|entire portal|everything|all of|whole system|admin hub|rep portal|visualizer|catalog)\b/)&&!has(/\b(demo|call|proposal)\b/)){
   if(has(/\b(admin hub|owner admin)\b/))return "start-owner-training";
   if(has(/\b(rep portal|rep)\b/))return "start-rep-training";
