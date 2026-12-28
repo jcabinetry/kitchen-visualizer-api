@@ -15,16 +15,6 @@
       "has": [
         {
           "type": "host",
-          "value": "portal.kpmvisuals.com"
-        }
-      ],
-      "destination": "/customer-portal.html"
-    },
-    {
-      "source": "/",
-      "has": [
-        {
-          "type": "host",
           "value": "admin.kpmvisuals.com"
         }
       ],
@@ -43,6 +33,28 @@
     }
   },
   "redirects": [
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "portal.kpmvisuals.com"
+        }
+      ],
+      "destination": "/customer-portal.html",
+      "permanent": false
+    },
+    {
+      "source": "/index.html",
+      "has": [
+        {
+          "type": "host",
+          "value": "portal.kpmvisuals.com"
+        }
+      ],
+      "destination": "/customer-portal.html",
+      "permanent": false
+    },
     {
       "source": "/",
       "has": [
