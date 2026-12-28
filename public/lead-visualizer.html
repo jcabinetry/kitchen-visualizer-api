@@ -296,7 +296,7 @@ const KV_COMPANY = {
 
   <div class="jcr-card">
     <label for="lead_notes">Project Notes</label>
-    <textarea id="lead_notes" rows="3" placeholder="Tell us about your kitchen project"></textarea>
+    <textarea id="lead_notes" rows="3" placeholder="Tell us about your kitchen project"></textarea><p class="kpm-disclosure">Your contact details and selections are saved with your inquiry for the contractor. <a href="https://www.kpmvisuals.com/privacy-policy" target="_blank" rel="noopener noreferrer">Privacy policy</a>.</p><label style="display:flex;align-items:flex-start;gap:8px;margin-top:10px;"><input type="checkbox" id="kpm_share_lead_photos" style="width:auto"> Include a small copy of my original and preview photographs in my inquiry for the contractor (stored privately for up to 30 days).</label>
   </div>
 
   <div class="jcr-card">
@@ -1134,15 +1134,13 @@ It should look like the existing doors, drawers, and cabinet faces were professi
     };
   }
 
+  async function kpmLeadThumb(src){
+ if(typeof src!=="string"||!src.startsWith("data:image/"))return "";
+ try{const img=new Image();img.src=src;await img.decode();const canvas=document.createElement("canvas"),scale=Math.min(1,720/Math.max(img.naturalWidth,img.naturalHeight));canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));const ctx=canvas.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);let quality=.68,out=canvas.toDataURL("image/jpeg",quality);while(out.length>175000&&quality>.2){quality-=.1;out=canvas.toDataURL("image/jpeg",quality)}return out.length<=175000?out:"";}catch{return "";}
+}
   async function sendLeadToCompany(payload) {
-    try {
-      await fetch("https://kitchen-visualizer-api.vercel.app/api/send-lead", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Accept": "application/json" },
-        body: JSON.stringify(payload)
-      });
-      console.log("Lead submitted");
-    } catch (err) { console.log("Lead email failed"); }
+    const response=await fetch("https://kitchen-visualizer-api.vercel.app/api/send-lead",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify(payload)});
+    const result=await response.json().catch(()=>({}));if(!response.ok||!result.success)throw Error(result.error||"Request not saved.");return result;
   }
 
   document.querySelectorAll(".jcr-door-option").forEach(function(option) {
@@ -1505,11 +1503,11 @@ It should look like the existing doors, drawers, and cabinet faces were professi
       updateCompareSlider(50);
 
             const leadPayload = buildLeadPayload(data.image);
-      await sendLeadToCompany(leadPayload);
-
+      if(document.getElementById("kpm_share_lead_photos")?.checked){leadPayload.sharePhotos=true;leadPayload.beforeImage=await kpmLeadThumb(beforeImg.src);leadPayload.previewImage=await kpmLeadThumb(afterImg.src);}
+      document.getElementById("kpm_retry_inquiry")?.remove();
       finishAIProgress();
-      setTimeout(function(){ successBox.classList.add("active"); }, 650);
-      status.innerText = "Preview generated and request submitted.";
+      try{const sent=await sendLeadToCompany(leadPayload);if(sent.demo){status.innerText="Demo preview generated. No real inquiry was sent.";}else{setTimeout(function(){ successBox.classList.add("active"); },650);status.innerText="Preview generated and request submitted.";}}
+      catch(error){successBox.classList.remove("active");status.innerText="Preview generated, but your inquiry wasn't saved. Retry without generating another preview.";const retry=document.createElement("button");retry.type="button";retry.id="kpm_retry_inquiry";retry.className="kv-btn kv-btn-primary";retry.textContent="Retry sending inquiry";status.after(retry);retry.onclick=async()=>{retry.disabled=true;try{await sendLeadToCompany(leadPayload);status.innerText="Request submitted.";successBox.classList.add("active");retry.remove();}catch(e){status.innerText=e.message;retry.disabled=false;}};}
       updateMonthlyCounterFromServer(data);
       setTimeout(function(){ resultWrap.scrollIntoView({ behavior: "smooth", block: "start" }); }, 800);
 

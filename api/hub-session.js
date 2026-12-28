@@ -1,3 +1,4 @@
+import {enablePortal} from "./_lib/portalAccounts.js";
 import {createHash,createPrivateKey,randomBytes,scryptSync,sign,timingSafeEqual} from "node:crypto";
 import {getRedis} from "./_lib/redisClient.js";
 const PREFIX="kpm:owner-hub:v1:", CREDENTIAL=PREFIX+"credential", COOKIE="__Host-kpm_owner";
@@ -54,7 +55,9 @@ async function completeOnboarding(record,ownerToken,b){
  const privateKey=createPrivateKey({key:Buffer.from(process.env.KPM_HUB_SIGNING_PRIVATE_KEY,"base64"),format:"der",type:"pkcs8"}),receipt=unsigned+"."+sign(null,Buffer.from(unsigned),privateKey).toString("base64url");
  const result=await (await call(sales,mint(record).access.sales,{action:"finishOnboardingActivation",id,activationId,companyKey:key,receipt})).json();
  if(!result.ok||result.onboarding?.status!=="active")throw Error("Sales ledger confirmation failed. Resume activation.");
- return {ok:true};
+ // Portal provisioning never rolls back an already verified sale or changes its quota.
+ let portal;try{const invite=await enablePortal({product:o.productId,key,createdAt:customer.createdAt||""},{email:customer.contact?.email||customer.email,name:customer.contact?.name||customer.companyName});portal={created:!!invite.account,sent:!!invite.sent,already:!!invite.already};}catch{portal={created:false,needsReview:true};}
+ return {ok:true,portal};
 }
 
 const SALES_API="https://sales.kpmvisuals.com/api/sales",ADMIN_BASE="https://admin.kpmvisuals.com",PRODUCT_BASE={cabinet:ADMIN_BASE,floor:"https://floor-coating-visualizer.vercel.app"};

@@ -1,0 +1,106 @@
+import {randomBytes,randomUUID,scrypt,timingSafeEqual} from "node:crypto";
+import {promisify} from "node:util";
+import {Resend} from "resend";
+import {getRedis} from "./redisClient.js";
+import {hash,validEmail,limited,escapeHtml,isCustomerKey} from "./portalProduct.js";
+import {runProduct} from "./portalRemote.js";
+const derive=promisify(scrypt),prefix="kpm:customer-portal:v1:";
+export const PORTAL_URL="https://admin.kpmvisuals.com/customer-portal.html";
+export const db=()=>getRedis();
+export const accountKey=id=>prefix+"account:"+id,userKey=id=>prefix+"user:"+id,emailKey=e=>prefix+"email:"+hash(e),linkKey=ref=>prefix+"link:"+ref.product+":"+ref.key+":"+hash(ref.createdAt||"").slice(0,24),sessionKey=t=>prefix+"session:"+hash(t),inviteKey=t=>prefix+"invite:"+hash(t);
+export const accountIndex=prefix+"accounts";
+const secret=()=>randomBytes(32).toString("base64url");
+export const normalizeEmail=e=>String(e||"").trim().toLowerCase();
+export const safeUser=u=>({id:u.id,name:u.name,email:u.email,role:u.role,status:u.status,lastLogin:u.lastLogin||null,notification:u.notification||{email:true,push:false,reminders:true}});
+export const safeAccount=a=>({id:a.id,number:a.number,name:a.name,refs:a.refs,status:a.status,ownerId:a.ownerId});
+const validRef=r=>r&&["cabinet","floor"].includes(r.product)&&isCustomerKey(r.key)&&typeof r.createdAt==="string"&&r.createdAt.length<=60;
+export async function getAccountFor(ref,d=db()){
+ if(!validRef(ref))throw Error("Invalid customer reference.");
+ const id=await d.get(linkKey(ref));return id?await d.get(accountKey(id)):null;
+}
+export async function sendEmail(to,subject,html){
+ if(!validEmail(to))throw Error("Invalid email address.");
+ const resend=new Resend(process.env.RESEND_API_KEY);
+ const result=await resend.emails.send({from:process.env.KPM_PORTAL_FROM||"KPM Technology <leads@cabinetvisualizer.com>",to:[to],subject,html});
+ if(result.error)throw Error("Email provider did not accept the message.");return result.data?.id||null;
+}
+export async function issueInvite(user,{d=db(),kind="invite"}={}){
+ const token=secret(),digest=hash(token),expires=Date.now()+86400000;
+ const issued=await d.eval("local u=redis.call('GET',KEYS[1]); if not u then return 0 end; local v=cjson.decode(u); if v.status=='disabled' then return 0 end; v.inviteDigest=ARGV[1]; redis.call('SET',KEYS[1],cjson.encode(v)); redis.call('SET',KEYS[2],ARGV[2],'EX',86400); return 1",[userKey(user.id),inviteKey(token)],[digest,JSON.stringify({uid:user.id,digest,expires})]);
+ if(!issued)throw Error("Account is disabled or unavailable.");
+ const link=PORTAL_URL+"#"+(kind==="reset"?"reset":"invite")+"="+token;
+ try{await sendEmail(user.email,kind==="reset"?"Reset your KPM Customer Portal password":"Welcome to your KPM Customer Portal","<p>Hello "+escapeHtml(user.name||"")+",</p><p>"+(kind==="reset"?"A password reset was requested.":"Your company now has access to preview balances, visualizers and homeowner inquiries.")+"</p><p><a href='"+link+"'>"+(kind==="reset"?"Reset your password":"Set your password")+"</a></p><p>This private link expires in 24 hours. If you did not expect it, ignore this email.</p>");return {sent:true}}catch{return {sent:false,error:"Email provider did not accept the invitation. Resend from the customer account."}}
+}
+export async function enablePortal(ref,{email,name,attachId=null,send=true}={},d=db()){
+ if(!validRef(ref))throw Error("Invalid customer reference.");
+ const snapshot=await runProduct(ref,"snapshot"),existing=await getAccountFor(ref,d);
+ if(existing)return {account:safeAccount(existing),already:true};
+ email=normalizeEmail(email||snapshot.email);if(!validEmail(email))throw Error("A valid customer login email is required.");
+ if(attachId){
+  const a=await d.get(accountKey(attachId));const owner=a&&await d.get(userKey(a.ownerId));
+  if(!a||!owner||owner.email!==email||a.status!=="active")throw Error("Selected portal account and email do not match.");
+  const ok=await d.eval("if redis.call('EXISTS',KEYS[1])~=0 then return 0 end; local raw=redis.call('GET',KEYS[2]); if not raw then return 0 end; local a=cjson.decode(raw); if a.status~='active' then return 0 end; if #a.refs>=20 then return 0 end; table.insert(a.refs,cjson.decode(ARGV[1])); redis.call('SET',KEYS[2],cjson.encode(a)); redis.call('SET',KEYS[1],a.id); return 1",[linkKey(ref),accountKey(a.id)],[JSON.stringify(ref)]);
+  if(!ok)throw Error("Link changed; refresh and retry.");return {account:safeAccount(await d.get(accountKey(a.id))),attached:true};
+ }
+ const uid=randomUUID(),id=randomUUID();const a={id,number:ref.key,name:snapshot.name,refs:[ref],status:"active",ownerId:uid,users:[uid],createdAt:new Date().toISOString()};
+ const user={id:uid,accountId:id,email,name:String(name||snapshot.name).trim().slice(0,120),role:"owner",status:"invited",version:1,notification:{email:true,push:false,reminders:true}};
+ const okay=await d.eval("if redis.call('EXISTS',KEYS[1])~=0 or redis.call('EXISTS',KEYS[2])~=0 then return 0 end; redis.call('SET',KEYS[1],ARGV[1]); redis.call('SET',KEYS[2],ARGV[2]); redis.call('SET',KEYS[3],ARGV[3]); redis.call('SET',KEYS[4],ARGV[4]); redis.call('SADD',KEYS[5],ARGV[1]); return 1",[linkKey(ref),emailKey(email),accountKey(id),userKey(uid),accountIndex],[id,uid,JSON.stringify(a),JSON.stringify(user)]);
+ if(!okay)throw Error("This login email or visualizer is already linked. Choose the existing company portal explicitly.");
+ return {account:safeAccount(a),...(send?await issueInvite(user,{d}):{sent:false})};
+}
+export async function accountDetail(ref,d=db()){
+ const a=await getAccountFor(ref,d);if(!a)return {account:null};
+ const users=await Promise.all(a.users.map(id=>d.get(userKey(id))));return {account:safeAccount(a),users:users.filter(Boolean).map(safeUser)};
+}
+export async function findByEmail(email,d=db()){
+ const uid=await d.get(emailKey(normalizeEmail(email)));const u=uid&&await d.get(userKey(uid));const a=u&&await d.get(accountKey(u.accountId));
+ return a&&u.role==="owner"?{account:safeAccount(a),email:u.email}:null;
+}
+export async function addEmployee(a,owner,b,d=db()){
+ if(owner.role!=="owner"||owner.accountId!==a.id)throw Error("Owner permission required.");
+ const email=normalizeEmail(b.email),name=String(b.name||"").trim().slice(0,120);if(!validEmail(email)||!name)throw Error("Enter a name and valid email.");
+ const id=randomUUID(),u={id,accountId:a.id,name,email,role:"employee",status:"invited",version:1,notification:{email:true,push:false,reminders:true}};
+ const ok=await d.eval("if redis.call('EXISTS',KEYS[1])~=0 then return 0 end; local a=cjson.decode(redis.call('GET',KEYS[2])); if #a.users>=25 or a.status~='active' then return 0 end; table.insert(a.users,ARGV[1]); redis.call('SET',KEYS[2],cjson.encode(a)); redis.call('SET',KEYS[1],ARGV[1]); redis.call('SET',KEYS[3],ARGV[2]); return 1",[emailKey(email),accountKey(a.id),userKey(id)],[id,JSON.stringify(u)]);
+ if(!ok)throw Error("Email already in use or account user limit reached.");return {user:safeUser(u),...await issueInvite(u,{d})};
+}
+export async function patchUser(id,changes,d=db()){
+ const r=await d.eval("local raw=redis.call('GET',KEYS[1]); if not raw then return nil end; local u=cjson.decode(raw); local c=cjson.decode(ARGV[1]); for k,v in pairs(c) do u[k]=v end; redis.call('SET',KEYS[1],cjson.encode(u)); return cjson.encode(u)",[userKey(id)],[JSON.stringify(changes)]);return typeof r==="string"?JSON.parse(r):r;
+}
+export async function setAccountStatus(a,status,d=db()){
+ if(!["active","suspended"].includes(status))throw Error("Invalid status.");
+ await d.eval("local a=cjson.decode(redis.call('GET',KEYS[1])); a.status=ARGV[1]; a.sessionVersion=(a.sessionVersion or 0)+1; redis.call('SET',KEYS[1],cjson.encode(a)); return 1",[accountKey(a.id)],[status]);
+}
+const passwordOK=p=>typeof p==="string"&&p.length>=12&&p.length<=128;
+async function derivePassword(password,salt){return (await derive(password,Buffer.from(salt,"hex"),64,{N:32768,r:8,p:1,maxmem:64*1024*1024})).toString("hex")}
+export async function redeem(token,password,d=db()){
+ if(!/^[A-Za-z0-9_-]{43}$/.test(token||"")||!passwordOK(password))throw Error("Invalid or expired link, or password must be 12–128 characters.");
+ const inv=await d.get(inviteKey(token));if(!inv||inv.expires<Date.now())throw Error("Invitation expired. Request a new link.");
+ const user=await d.get(userKey(inv.uid)),a=user&&await d.get(accountKey(user.accountId));
+ if(!a||a.status!=="active"||user.status==="disabled")throw Error("Account is not active.");
+ const salt=randomBytes(16).toString("hex"),pw=await derivePassword(password,salt);
+ const okay=await d.eval("local raw=redis.call('GET',KEYS[1]); if not raw then return 0 end; local u=cjson.decode(raw); if u.inviteDigest~=ARGV[1] or u.status=='disabled' or redis.call('EXISTS',KEYS[2])==0 then return 0 end; u.salt=ARGV[2]; u.password=ARGV[3]; u.status='active'; u.inviteDigest=nil; u.version=(u.version or 0)+1; redis.call('DEL',KEYS[2]); redis.call('SET',KEYS[1],cjson.encode(u)); return 1",[userKey(user.id),inviteKey(token)],[hash(token),salt,pw]);
+ if(!okay)throw Error("Invitation expired or already used.");return await d.get(userKey(user.id));
+}
+export async function login(email,password,d=db()){
+ email=normalizeEmail(email);if(!passwordOK(password)||!validEmail(email))throw Error("Incorrect email or password.");
+ const id=await d.get(emailKey(email)),u=id&&await d.get(userKey(id));const salt=u?.salt||"0".repeat(32),pw=await derivePassword(password,salt);
+ if(!u||u.status!=="active"||!u.password||!timingSafeEqual(Buffer.from(pw,"hex"),Buffer.from(u.password,"hex")))throw Error("Incorrect email or password.");
+ const a=await d.get(accountKey(u.accountId));if(a?.status!=="active")throw Error("Account inactive.");return u;
+}
+export async function newSession(u,d=db()){
+ const a=await d.get(accountKey(u.accountId));if(a?.status!=="active")throw Error("Account inactive.");
+ const token=secret();await d.set(sessionKey(token),{uid:u.id,version:u.version,accountVersion:a.sessionVersion||0},{ex:604800});
+ await patchUser(u.id,{lastLogin:new Date().toISOString()},d);return token;
+}
+export async function authenticate(token,d=db()){
+ if(!/^[A-Za-z0-9_-]{43}$/.test(token||""))return null;
+ const s=await d.get(sessionKey(token)),u=s&&await d.get(userKey(s.uid)),a=u&&await d.get(accountKey(u.accountId));
+ return a?.status==="active"&&u.status==="active"&&s.version===u.version&&s.accountVersion===(a.sessionVersion||0)&&a.users.includes(u.id)?{a,u}:null;
+}
+export async function reset(email,d=db()){
+ const uid=await d.get(emailKey(normalizeEmail(email))),u=uid&&await d.get(userKey(uid)),a=u&&await d.get(accountKey(u.accountId));if(u&&a?.status==="active"&&u.status!=="disabled")await issueInvite(u,{d,kind:"reset"});return {ok:true};
+}
+export async function rate(req,email,action,d=db()){
+ const ip=String(req.headers["x-vercel-forwarded-for"]||req.headers["x-forwarded-for"]||"unknown").split(",")[0];
+ return await limited(d,prefix+"rate:"+action+":"+hash(ip),action==="reset"?5:12,600)&&await limited(d,prefix+"rate:"+action+":mail:"+hash(normalizeEmail(email)||ip),action==="reset"?3:8,600);
+}

@@ -1,0 +1,4 @@
+self.addEventListener("install",e=>e.waitUntil(self.skipWaiting()));
+self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));
+self.addEventListener("push",event=>{let d={};try{d=event.data.json()}catch{}event.waitUntil(self.registration.showNotification(d.title||"KPM Customer Portal",{body:d.body||"You have a new update.",icon:"/kpm-customer-192.png",data:{url:"/customer-portal.html#inbox"},tag:"kpm-lead-"+Date.now()}))});
+self.addEventListener("notificationclick",event=>{event.notification.close();event.waitUntil((async()=>{const target=new URL("/customer-portal.html#inbox",self.location.origin).href;for(const client of await self.clients.matchAll({type:"window",includeUncontrolled:true})){if(new URL(client.url).pathname==="/customer-portal.html"){await client.navigate(target);return client.focus()}}return self.clients.openWindow(target)})())});

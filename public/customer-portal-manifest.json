@@ -1,0 +1,30 @@
+{
+  "id": "/customer-portal.html",
+  "name": "KPM Customer Portal",
+  "short_name": "KPM Portal",
+  "start_url": "/customer-portal.html",
+  "scope": "/customer-portal.html",
+  "display": "standalone",
+  "background_color": "#f0f5f8",
+  "theme_color": "#09253e",
+  "icons": [
+    {
+      "src": "/kpm-customer-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/kpm-customer-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/kpm-customer-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

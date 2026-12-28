@@ -3,9 +3,23 @@
     {
       "path": "/api/admin/process-catalog-ai-references",
       "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/customer-portal-cron",
+      "schedule": "* * * * *"
     }
   ],
   "rewrites": [
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "portal.kpmvisuals.com"
+        }
+      ],
+      "destination": "/customer-portal.html"
+    },
     {
       "source": "/",
       "has": [
@@ -23,6 +37,9 @@
     },
     "api/admin/google-provisioning.js": {
       "maxDuration": 60
+    },
+    "api/customer-portal-cron.js": {
+      "maxDuration": 120
     }
   },
   "redirects": [
