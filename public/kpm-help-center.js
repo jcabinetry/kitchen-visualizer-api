@@ -103,7 +103,7 @@ function intent(raw){
  if(customer&&has(/\b(add|create|new)\b/)&&!has(/\b(catalog|color|door|floor|cabinet|logo|preview|credit|payment|document|invoice|plan|second|product|rep)\b/))return "lifecycle";
  return "";
 }
-const contextCategories={overview:["start"],analytics:["money"],sales:["crm","reps","demos"],"sales-team":["reps"],"rep-invitations":["reps"],"sales-crm":["crm"],"sales-pipeline":["crm"],"sales-performance":["crm"],"sales-qa":["crm"],customers:["customers"],profile:["customers","demos"],onboarding:["customers"],demos:["demos"],"cabinet-demo":["demos"],"floor-demo":["demos"],products:["cabinet","floor","demos"],cabinet:["cabinet"],"cabinet-catalog":["cabinet"],floor:["floor"],"floor-catalog":["floor"],payments:["money"],"sales-commissions":["money"],"workspace-home":["workspace","docs"],"communication-accounts":["workspace"],voice:["workspace"],gmail:["workspace"],drive:["workspace","docs"],documents:["docs"],google:["workspace"],links:["support"],settings:["support"],health:["support"],activity:["support"]};
+const contextCategories={overview:["start"],analytics:["money"],sales:["crm","reps","demos"],"sales-team":["reps"],"rep-invitations":["reps"],"sales-crm":["crm"],"sales-pipeline":["crm"],"sales-performance":["crm"],"sales-qa":["crm"],customers:["customers","portal"],profile:["customers","demos","portal"],onboarding:["customers","portal"],demos:["demos"],"cabinet-demo":["demos"],"floor-demo":["demos"],products:["cabinet","floor","demos"],cabinet:["cabinet"],"cabinet-catalog":["cabinet"],floor:["floor"],"floor-catalog":["floor"],payments:["money"],"sales-commissions":["money"],"workspace-home":["workspace","docs"],"communication-accounts":["workspace"],voice:["workspace"],gmail:["workspace"],drive:["workspace","docs"],documents:["docs"],google:["workspace"],links:["support"],settings:["support"],health:["support"],activity:["support"]};
 function matchingContext(a,context){return !context||a.actions.some(x=>x[0]===(context==="profile"?"customers":context))||(contextCategories[context]||[]).includes(a.category)}
 function findControls(query="",category="",context=""){
  const q=[...new Set(tokens(query))],sig=signature(query),phrase=canonical(query);
@@ -252,7 +252,7 @@ function mount(el,{navigate}){
  el.querySelector("[data-help-reset]").addEventListener("click",()=>{input.value="";category="";context="";selected="";limit=12;controlLimit=12;controlBrowse=null;render();input.focus()});
  more.addEventListener("click",()=>{limit+=12;render()});
  el.querySelectorAll("[data-help-example]").forEach(b=>b.addEventListener("click",()=>{input.value=b.dataset.helpExample;category="";context="";selected="";limit=12;controlBrowse=null;controlLimit=12;render();input.focus()}));
- const api={open(){render()},forScreen(view){context=view==="help"?"":view;category="";input.value="";selected="";limit=12;controlLimit=12;controlBrowse=null;render()},reset(){context="";category="";input.value="";selected="";limit=12;controlLimit=12;controlBrowse=null;render()}};
+ const api={open(){render()},openGuide(id){openGuide(id,false)},forScreen(view){context=view==="help"?"":view;category="";input.value="";selected="";limit=12;controlLimit=12;controlBrowse=null;render()},reset(){context="";category="";input.value="";selected="";limit=12;controlLimit=12;controlBrowse=null;render()}};
  return api;
 }
 root.KPMHelpCenter={find,findControls,mount};
