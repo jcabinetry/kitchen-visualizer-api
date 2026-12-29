@@ -60,7 +60,9 @@ async function request(handler,action,payload={},token="",origin="https://admin.
  await assert.rejects(p.productAction(p.identity(b),"update",{id:x.row.id,status:"won"}));await assert.rejects(p.productAction({...p.identity(a),createdAt:"wrong"},"list"));
  const ac=await setup("api/_lib/portalAccounts.js"),ref=p.identity(a),other=p.identity(b);
  const inv=await ac.enablePortal(ref,{email:"owner-a@example.com",name:"Owner A"},d);assert.equal(inv.sent,true);
- const invite=emails.at(-1).html.match(/#invite=([A-Za-z0-9_-]{43})/)[1];
+ assert.equal(ac.PORTAL_URL,"https://portal.kpmvisuals.com/customer-portal.html");
+ const inviteHtml=emails.at(-1).html;assert.ok(inviteHtml.includes("href='"+ac.PORTAL_URL+"'"));assert.ok(inviteHtml.includes("Login email: owner-a@example.com"));assert.ok(inviteHtml.includes("href='"+ac.PORTAL_URL+"#invite="));
+ const invite=inviteHtml.match(/#invite=([A-Za-z0-9_-]{43})/)[1];
  await assert.rejects(ac.redeem(invite,"aB1x!",d),/6–128/);
  const user=await ac.redeem(invite,"aB1x!9",d);await assert.rejects(ac.redeem(invite,"aB1x!9",d));
  const logged=await ac.login("owner-a@example.com","aB1x!9",d);assert.equal(user.id,logged.id);await assert.rejects(ac.login("owner-a@example.com","wrong password here",d));await assert.rejects(ac.login("owner-a@example.com","aB1x!",d));
