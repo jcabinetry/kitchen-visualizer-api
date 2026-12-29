@@ -6,6 +6,7 @@ class Redis{
  async set(k,v,o={}){if(o.nx&&this.map.has(k))return null;this.map.set(k,structuredClone(v));return "OK"}
  async del(k){return this.map.delete(k)?1:0}
  async mget(...k){return Promise.all(k.map(x=>this.get(x)))}
+ async smembers(k){return [...(this.sets.get(k)||[])]}
  async zrange(k,a,b,{rev}={}){let t=[...(this.zsets.get(k)||[])].sort((a,b)=>a[1]-b[1]);if(rev)t.reverse();return t.slice(a,b+1).map(x=>x[0])}
  async zcard(k){return this.zsets.get(k)?.size||0}
  async scard(k){return this.sets.get(k)?.size||0}
@@ -15,7 +16,9 @@ class Redis{
   if(s.includes("INCR")){const x=(this.map.get(k[0])||0)+1;this.map.set(k[0],x);return x}
   if(s.includes("local old=redis.call('GET'")){if(this.map.has(k[0]))return this.map.get(k[0]);this.map.set(k[1],JSON.parse(a[0]));if(!this.zsets.has(k[2]))this.zsets.set(k[2],new Map());this.zsets.get(k[2]).set(a[2],a[1]);this.add(k[4],a[2]);this.add(k[5],a[2]);if(a[3])this.map.set(k[3],JSON.parse(a[3]));this.map.set(k[0],a[2]);return a[2]}
   if(s.includes("local row=cjson.decode(raw)")){const row=this.map.get(k[0]);if(!row)return null;const changes=JSON.parse(a[0]);Object.assign(row,changes);if(changes.openedAt)this.sets.get(k[1])?.delete(row.id);if(changes.status){if(changes.status==="new")this.add(k[2],row.id);else{this.sets.get(k[1])?.delete(row.id);this.sets.get(k[2])?.delete(row.id)}}row.revision++;return JSON.stringify(row)}
-  if(s.includes("local v=cjson.decode(u)")){const u=this.map.get(k[0]);if(!u||u.status==="disabled")return 0;u.inviteDigest=a[0];this.map.set(k[1],JSON.parse(a[1]));return 1}
+  if(s.includes("return 'ok:'..previous")){const u=this.map.get(k[0]);if(!u||u.status==="disabled"||u.email!==a[2]||u.version!==Number(a[3])||u.inviteStatus==="sending"&&(Number(a[4])-u.inviteAttemptAt)<45000)return 0;const previous=u.inviteDigest||"";u.inviteDigest=a[0];u.inviteStatus="sending";u.inviteAttemptAt=Number(a[4]);this.map.set(k[1],JSON.parse(a[1]));return "ok:"+previous}
+  if(s.includes("v.inviteStatus=ARGV[2]")){const u=this.map.get(k[0]);if(!u||u.email!==a[3]||u.inviteDigest!==a[0])return 0;u.inviteStatus=a[1];if(a[1]==="accepted")u.inviteAcceptedAt=Number(a[4]);else{if(a[2])u.inviteDigest=a[2];else delete u.inviteDigest;this.map.delete(k[1])}return 1}
+  if(s.includes("u.email=ARGV[3]")){const acct=this.map.get(k[0]),u=this.map.get(k[1]);if(!acct||!u||acct.status!=="active"||acct.ownerId!==a[0]||u.accountId!==acct.id||u.role!=="owner"||u.status!=="invited"||u.password||u.lastLogin||u.email!==a[1]||this.map.get(k[2])!==a[0])return -1;if(this.map.has(k[3]))return -2;u.email=a[2];delete u.inviteDigest;delete u.inviteStatus;delete u.inviteAttemptAt;delete u.inviteAcceptedAt;u.version++;this.map.set(k[3],a[0]);this.map.delete(k[2]);return 1}
   if(s.includes("or redis.call('EXISTS',KEYS[2])~=0")){if(this.map.has(k[0])||this.map.has(k[1]))return 0;this.map.set(k[0],a[0]);this.map.set(k[1],a[1]);this.map.set(k[2],JSON.parse(a[2]));this.map.set(k[3],JSON.parse(a[3]));this.add(k[4],a[0]);return 1}
   if(s.includes("table.insert(a.refs")){if(this.map.has(k[0]))return 0;const account=this.map.get(k[1]);if(!account||account.status!=="active")return 0;account.refs.push(JSON.parse(a[0]));this.map.set(k[0],account.id);return 1}
   if(s.includes("table.insert(a.users")){if(this.map.has(k[0]))return 0;const account=this.map.get(k[1]);account.users.push(a[0]);this.map.set(k[0],a[0]);this.map.set(k[2],JSON.parse(a[1]));return 1}
@@ -27,7 +30,7 @@ class Redis{
 }
 const d=new Redis(),ctx=vm.createContext({Buffer,Date,Math,JSON,console,URL,process,structuredClone,AbortSignal,fetch:async()=>{throw Error("Real network forbidden")}}),cache=new Map();
 function synthetic(id,values){const m=new vm.SyntheticModule(Object.keys(values),function(){for(const [k,v] of Object.entries(values))this.setExport(k,v)},{context:ctx,identifier:id});cache.set(id,m);return m}
-const resend={Resend:class{constructor(){} emails={send:async data=>{emails.push(data);return {data:{id:"fixture"}}}}}};
+let rejectEmail=false;const resend={Resend:class{constructor(){} emails={send:async data=>{emails.push(data);return rejectEmail?{error:{message:"fixture"}}:{data:{id:"fixture"}}}}}};
 const getCustomer=async key=>products.get(key)||null,getCustomerUsage=async()=>({monthKey:"2026-12",used:23,includedUsed:20,purchasedUsed:3,purchasedRemaining:17});
 async function load(file){if(cache.has(file))return cache.get(file);const source=fs.readFileSync(file,"utf8"),m=new vm.SourceTextModule(source,{context:ctx,identifier:file});cache.set(file,m);return m}
 async function link(spec,parent){
@@ -35,6 +38,7 @@ async function link(spec,parent){
  if(spec==="resend")return cache.get(spec)||synthetic(spec,resend);
  const f=path.resolve(path.dirname(parent.identifier),spec);
  if(cache.has(f))return cache.get(f);
+ if(spec.endsWith("adminAuth.js"))return synthetic(f,{requireAdmin:()=>false});
  if(spec.endsWith("redisClient.js"))return synthetic(f,{getRedis:()=>d});
  if(spec.endsWith("customerStore.js"))return synthetic(f,{getCustomer,getCustomerUsage});
  if(spec.endsWith("portalRemote.js"))return synthetic(f,{runProduct:async(ref,action,b)=>{calls.push([ref,action]);const p=await productModule;return p.productAction({...ref,product:"cabinet"},action,b)}});
@@ -62,6 +66,14 @@ async function request(handler,action,payload={},token="",origin="https://admin.
  const token=await ac.newSession(user,d);assert.equal((await ac.authenticate(token,d)).a.id,inv.account.id);
  await assert.rejects(ac.enablePortal(other,{email:"owner-a@example.com"},d));const otherPortal=await ac.enablePortal(other,{email:"owner-b@example.com",send:false},d);assert.notEqual(otherPortal.account.id,inv.account.id);
  await assert.rejects(ac.enablePortal(p.identity(f),{email:"wrong@example.com",attachId:inv.account.id},d));const linked=await ac.enablePortal(p.identity(f),{email:"owner-a@example.com",attachId:inv.account.id},d);assert.equal(linked.account.refs.length,2);
+ // Misspelled unredeemed email can be corrected, old links revoked, duplicate and active email changes fail closed.
+ const pending=await ac.getAccountFor(other,d),pendingUser=await d.get(ac.userKey(pending.ownerId));await ac.issueInvite(pendingUser,{d});const oldInvite=emails.at(-1).html.match(/#invite=([A-Za-z0-9_-]{43})/)[1];
+ rejectEmail=true;const failed=await ac.issueInvite(await d.get(ac.userKey(pending.ownerId)),{d});assert.equal(failed.sent,false);assert.equal((await d.get(ac.userKey(pending.ownerId))).inviteDigest,ac.hash?ac.hash(oldInvite):p.hash(oldInvite));rejectEmail=false;
+ await assert.rejects(ac.correctInvitedOwnerEmail(pending,"owner-b@example.com","owner-a@example.com",d),/already in use/);
+ const correction=await ac.correctInvitedOwnerEmail(pending,"owner-b@example.com","corrected-b@example.com",d);assert.equal(correction.sent,true);assert.equal(await d.get(ac.emailKey("owner-b@example.com")),null);assert.equal(await d.get(ac.emailKey("corrected-b@example.com")),pending.ownerId);await assert.rejects(ac.redeem(oldInvite,"a secure test password",d));
+ const handoff=await ac.salesPortalHandoff("cabinet","company-b",d);assert.equal(handoff.email,"corrected-b@example.com");assert.equal(handoff.state,"invited");assert.equal(handoff.inviteStatus,"accepted");assert.equal(handoff.inviteDigest,undefined);assert.equal(handoff.password,undefined);
+ await assert.rejects(ac.correctInvitedOwnerEmail(await ac.getAccountFor(ref,d),"owner-a@example.com","changed@example.com",d),/unredeemed/);
+ const service=await setup("api/admin/customer-portal.js"),serviceSecret=process.env.KPM_SALES_DEMO_ISSUER_TOKEN;process.env.KPM_SALES_DEMO_ISSUER_TOKEN="a".repeat(64);try{const ts=Date.now(),product="cabinet",key="company-b",body={action:"salesHandoff",ts,product,key},sig=crypto.createHmac("sha256",process.env.KPM_SALES_DEMO_ISSUER_TOKEN).update(JSON.stringify(["kpm-sales-portal-handoff-v1",product,key,ts])).digest("hex");let rr=resp();await service.default({method:"POST",headers:{authorization:"Bearer wrong"},body},rr);assert.equal(rr.statusCode,401);rr=resp();await service.default({method:"POST",headers:{authorization:"Bearer "+sig,origin:"https://sales.kpmvisuals.com"},body},rr);assert.equal(rr.statusCode,401);rr=resp();await service.default({method:"POST",headers:{authorization:"Bearer "+sig},body},rr);assert.equal(rr.statusCode,200);assert.equal(rr.body.email,"corrected-b@example.com");assert.equal(rr.body.password,undefined);rr=resp();await service.default({method:"POST",headers:{authorization:"Bearer "+sig},body:{...body,key:"company-a"}},rr);assert.equal(rr.statusCode,401)}finally{if(serviceSecret===undefined)delete process.env.KPM_SALES_DEMO_ISSUER_TOKEN;else process.env.KPM_SALES_DEMO_ISSUER_TOKEN=serviceSecret}
  const api=await setup("api/customer-portal.js");
  let r=await request(api.default,"dashboard",{},token);assert.equal(r.statusCode,200);assert.equal(r.body.products.length,2);assert.equal(r.body.products[0].usage.purchasedRemaining,17);
  r=await request(api.default,"list",{product:"cabinet",key:"company-b"},token);assert.notEqual(r.statusCode,200);
