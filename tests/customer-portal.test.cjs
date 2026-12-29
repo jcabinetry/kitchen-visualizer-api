@@ -61,8 +61,9 @@ async function request(handler,action,payload={},token="",origin="https://admin.
  const ac=await setup("api/_lib/portalAccounts.js"),ref=p.identity(a),other=p.identity(b);
  const inv=await ac.enablePortal(ref,{email:"owner-a@example.com",name:"Owner A"},d);assert.equal(inv.sent,true);
  const invite=emails.at(-1).html.match(/#invite=([A-Za-z0-9_-]{43})/)[1];
- const user=await ac.redeem(invite,"a secure test password",d);await assert.rejects(ac.redeem(invite,"a secure test password",d));
- const logged=await ac.login("owner-a@example.com","a secure test password",d);assert.equal(user.id,logged.id);await assert.rejects(ac.login("owner-a@example.com","wrong password here",d));
+ await assert.rejects(ac.redeem(invite,"aB1x!",d),/6–128/);
+ const user=await ac.redeem(invite,"aB1x!9",d);await assert.rejects(ac.redeem(invite,"aB1x!9",d));
+ const logged=await ac.login("owner-a@example.com","aB1x!9",d);assert.equal(user.id,logged.id);await assert.rejects(ac.login("owner-a@example.com","wrong password here",d));await assert.rejects(ac.login("owner-a@example.com","aB1x!",d));
  const token=await ac.newSession(user,d);assert.equal((await ac.authenticate(token,d)).a.id,inv.account.id);
  await assert.rejects(ac.enablePortal(other,{email:"owner-a@example.com"},d));const otherPortal=await ac.enablePortal(other,{email:"owner-b@example.com",send:false},d);assert.notEqual(otherPortal.account.id,inv.account.id);
  await assert.rejects(ac.enablePortal(p.identity(f),{email:"wrong@example.com",attachId:inv.account.id},d));const linked=await ac.enablePortal(p.identity(f),{email:"owner-a@example.com",attachId:inv.account.id},d);assert.equal(linked.account.refs.length,2);

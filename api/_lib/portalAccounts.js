@@ -100,10 +100,10 @@ export async function setAccountStatus(a,status,d=db()){
  if(!["active","suspended"].includes(status))throw Error("Invalid status.");
  await d.eval("local a=cjson.decode(redis.call('GET',KEYS[1])); a.status=ARGV[1]; a.sessionVersion=(a.sessionVersion or 0)+1; redis.call('SET',KEYS[1],cjson.encode(a)); return 1",[accountKey(a.id)],[status]);
 }
-const passwordOK=p=>typeof p==="string"&&p.length>=12&&p.length<=128;
+const passwordOK=p=>typeof p==="string"&&p.length>=6&&p.length<=128;
 async function derivePassword(password,salt){return (await derive(password,Buffer.from(salt,"hex"),64,{N:32768,r:8,p:1,maxmem:64*1024*1024})).toString("hex")}
 export async function redeem(token,password,d=db()){
- if(!/^[A-Za-z0-9_-]{43}$/.test(token||"")||!passwordOK(password))throw Error("Invalid or expired link, or password must be 12–128 characters.");
+ if(!/^[A-Za-z0-9_-]{43}$/.test(token||"")||!passwordOK(password))throw Error("Invalid or expired link, or password must be 6–128 characters.");
  const inv=await d.get(inviteKey(token));if(!inv||inv.expires<Date.now())throw Error("Invitation expired. Request a new link.");
  const user=await d.get(userKey(inv.uid)),a=user&&await d.get(accountKey(user.accountId));
  if(!a||a.status!=="active"||user.status==="disabled")throw Error("Account is not active.");
