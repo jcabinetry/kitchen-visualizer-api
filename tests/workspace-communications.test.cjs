@@ -1,6 +1,6 @@
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
 const src=fs.readFileSync('public/kpm-admin.html','utf8');
-const part=src.slice(src.indexOf('// Workspace owns the assignment UI.'),src.indexOf('$("signOut").addEventListener("click",signOut);'));
+const part=src.slice(src.indexOf('// Workspace owns the assignment UI.'),src.indexOf('// Native owner onboarding page.'));
 class E{
  constructor(tag){this.tagName=tag;this.children=[];this.value='';this.open=false;this.disabled=false;this.listeners={};this._text=''}
  append(...v){this.children.push(...v)}

@@ -24,11 +24,12 @@ async function invoke(handler,payload,{empty=false,used=0,limit=200,status="acti
   const pending=new Set();
   fakeRedis={get:async key=>key.startsWith("customer:")?{monthlyLimit:limit,status}:null,set:async()=>true,eval:async(script,keys,args)=>{
     if(script.includes("ZREMRANGEBYSCORE")){
-      if(used+increments+pending.size>=args[1])return [0,used+increments];
+      if(used+increments+pending.size>=args[0])return [0,used+increments];
       pending.add(args[3]);return [1,used+increments];
     }
-    if(pending.delete(args[0])&&args[1]==="1")increments++;
-    return used+increments;
+    const hadReservation=pending.delete(args[0]);
+    if(hadReservation&&String(args[1])==="1")increments++;
+    return [hadReservation?1:-1,used+increments];
   }};
   globalThis.fetch=async(url,init)=>{
     const u=String(url);
@@ -44,7 +45,7 @@ async function invoke(handler,payload,{empty=false,used=0,limit=200,status="acti
     return {ok:true,json:async()=>({status:"completed",output})};
   };
   const res={code:0,data:null,setHeader(){},status(n){this.code=n;return this;},json(v){this.data=v;return this;},end(){}};
-  try{await handler({method,body:payload},res);return {...res,calls,increments,pending:pending.size,records:[...records],updates:[...updates]};}finally{globalThis.fetch=original;}
+  try{await handler({method,body:payload,headers:{}},res);return {...res,calls,increments,pending:pending.size,records:[...records],updates:[...updates]};}finally{globalThis.fetch=original;}
 }
 const contents=r=>r.calls[0].request.input[0].content;
 const inputs=r=>contents(r).slice(1).map(x=>x.image_url);

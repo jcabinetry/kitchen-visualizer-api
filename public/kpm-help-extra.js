@@ -548,7 +548,7 @@ const questionIndex={
  "catalog-shared":["How do I edit an existing saved catalog?","How do I delete a shared catalog?","Can I change one customer's catalog without affecting others?"],
  stripe:["Connect Stripe","How do I use Payment Manager?","How do I see payments subscriptions and invoices?"],
  payment:["How do I record a customer payment?","How do I log a confirmed payment?","How do I enter an invoice ID for a sale?"],
- commission:["How do commissions work?","What is the first payment vs recurring commission?","How do I review commission calculations?"],
+ commission:["How do commissions work?","What is the first payment vs recurring commission?","How do I review commission calculations?","Split commissions","Commission split recurring","Can I split commissions between two sales reps?","Can two reps earn commission on the same customer product?"],
  "commission-pay":["Commission pay","How do I pay my reps?","How do I reconcile sales commissions before paying?","Where do I mark commission paid?"],
  analytics:["How much money did I make?","Where do I see profit or revenue?","How do I see monthly recurring revenue?","Revenue calculator"],
  "billing-change":["How do I refund a customer?","How do I cancel Stripe subscription?","How do I stop or pause billing?","Stripe payment failed"],
@@ -575,6 +575,8 @@ const questionIndex={
  deployment:["Where are production deployment links?","How do I check a Vercel deployment?","How do I check production domain?"],
  report:["How do I report a bug?","How do I tell support something isn't working?","Feature is broken what info do I need?"]
 };
+// The ledger supports one beneficiary per product account, even when the servicing rep differs.
+byId.get("commission").steps.push("Split commissions: the current automatic ledger supports one commission beneficiary per customer product. Assign only can retain the existing beneficiary while changing the servicing rep; Assign with commission changes the future beneficiary and rates. A simultaneous percentage split between two recipients is not supported. Reconcile any approved split outside the automatic ledger without duplicating a customer payment.");
 for(const [id,qs] of Object.entries(questionIndex)){const a=byId.get(id);if(a)a.questions=[...new Set([...(a.questions||[]),...qs])];}
 })(typeof window==="undefined"?globalThis:window);
 
