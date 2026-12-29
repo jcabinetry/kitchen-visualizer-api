@@ -1,3 +1,4 @@
+import { isLegacyDemoKey } from "./demoTemplate.js";
 // Quota state is kept exclusively in the app's configured Redis store.
 // Never accept a browser-supplied URL, credential, or registered allowance.
 import {REP_DEMO_KEY,reserveRepDemo} from "./repDemo.js";
@@ -11,7 +12,7 @@ export async function getGenerationQuota(body, {redis=getRedis(), now=new Date()
   if(!key)return {ok:false,error:"A customer key is required."};
   if(key===REP_DEMO_KEY)return {ok:true,key,proof,limit:0,repDemo:true};
   const isDemo=key.startsWith("kpm-demo-");
-  let account=isDemo?await getCustomer(key):await redis.get("customer:"+key)||await redis.get("visualizer:customer:"+key);
+  let account=isDemo||isLegacyDemoKey(key)?await getCustomer(key):await redis.get("customer:"+key)||await redis.get("visualizer:customer:"+key);
   if(typeof account==="string"){try{account=JSON.parse(account);}catch{account=null;}}
   if(!account||typeof account!=="object"||Array.isArray(account))return {ok:false,error:"Customer account not found."};
   if(account.companyKey&&cleanCompanyKey(account.companyKey)!==key)return {ok:false,error:"Customer account not found."};

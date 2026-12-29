@@ -1,3 +1,4 @@
+import { isReservedDemoKey } from "../_lib/demoTemplate.js";
 import { requireAdmin } from "../_lib/adminAuth.js";
 import { setCorsHeaders } from "../_lib/cors.js";
 import {
@@ -15,6 +16,7 @@ export default async function handler(req, res) {
     const companyKey = cleanCompanyKey(req.query.companyKey || req.body?.companyKey);
     const monthKey = req.query.month || req.body?.month || getMonthKey();
 
+    if(isReservedDemoKey(companyKey))return res.status(400).json({error:"Demo usage is managed under Demos."});
     if (!companyKey) {
       return res.status(400).json({ error: "companyKey is required." });
     }

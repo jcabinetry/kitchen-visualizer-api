@@ -1,3 +1,4 @@
+import { isReservedDemoKey } from "./demoTemplate.js";
 // Purchased previews are a separate, non-expiring per-product balance.
 // Reservations have short lifetimes; charge only successfully delivered renders.
 import { getRedis } from "./redisClient.js";
@@ -7,7 +8,7 @@ export const packBalanceKey = key => `kpm:${PRODUCT}:${key}:preview-packs:balanc
 export const packUsedKey = (key, month) => `kpm:${PRODUCT}:${key}:preview-packs:${month}:used`;
 const packPendingKey = key => `kpm:${PRODUCT}:${key}:preview-packs:pending`;
 const packLedgerKey = key => `kpm:${PRODUCT}:${key}:preview-packs:purchases`;
-export const packEligible = key => key !== "demo" && key !== "kpm-rep-demo" && !key.startsWith("kpm-demo-");
+export const packEligible = key => !isReservedDemoKey(key);
 
 export function quotaKeys(key, month, used, legacy, pending) {
   return [used, legacy || `kpm:${PRODUCT}:${key}:${month}:unused-legacy`, pending, packBalanceKey(key), packUsedKey(key, month), packPendingKey(key)];

@@ -13,7 +13,7 @@ const secret=()=>randomBytes(32).toString("base64url");
 export const normalizeEmail=e=>String(e||"").trim().toLowerCase();
 export const safeUser=u=>({id:u.id,name:u.name,email:u.email,role:u.role,status:u.status,lastLogin:u.lastLogin||null,notification:u.notification||{email:true,push:false,reminders:true}});
 export const safeAccount=a=>({id:a.id,number:a.number,name:a.name,refs:a.refs,status:a.status,ownerId:a.ownerId});
-const validRef=r=>r&&["cabinet","floor"].includes(r.product)&&isCustomerKey(r.key)&&typeof r.createdAt==="string"&&r.createdAt.length<=60;
+const validRef=r=>r&&["cabinet","floor"].includes(r.product)&&isCustomerKey(r.key)&&!(r.product==="floor"&&r.key==="f333")&&typeof r.createdAt==="string"&&r.createdAt.length<=60;
 export async function getAccountFor(ref,d=db()){
  if(!validRef(ref))throw Error("Invalid customer reference.");
  const id=await d.get(linkKey(ref));return id?await d.get(accountKey(id)):null;

@@ -1,3 +1,4 @@
+import { isReservedDemoKey } from "../_lib/demoTemplate.js";
 import { addPreviewPack } from "../_lib/previewPacks.js";
 import { requireAdmin } from "../_lib/adminAuth.js";
 import { setCorsHeaders } from "../_lib/cors.js";
@@ -50,6 +51,7 @@ export default async function handler(req, res) {
       if (req.query.companyKey !== undefined) {
         const key = req.query.companyKey;
         if(typeof key!=="string"||!/^[a-z0-9_-]{1,80}$/.test(key)) return res.status(400).json({error:"Invalid company key."});
+        if(isReservedDemoKey(key))return res.status(404).json({error:"Demo templates are not customer accounts."});
         const customer=await getCustomer(key);
         const monthKey=getMonthKey();
         const usage=customer?await getCustomerUsage(customer.companyKey,monthKey):null;
@@ -97,6 +99,7 @@ export default async function handler(req, res) {
     if (req.method === "PATCH") {
       const action = req.body?.action;
       const companyKey = req.body?.companyKey;
+      if(isReservedDemoKey(String(companyKey||"").trim().toLowerCase()))return res.status(400).json({error:"Demo templates are not customer accounts."});
 
       if (action === "archive") {
   const customer = await archiveCustomer(companyKey);

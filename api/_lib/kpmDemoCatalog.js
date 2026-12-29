@@ -1,3 +1,4 @@
+import { isLegacyDemoKey } from "./demoTemplate.js";
 import { deflateSync } from "node:zlib";
 import { demoDoorPhotos } from "./kpmDemoDoorPhotos.js";
 // Original illustrative demo swatches (not supplier photographs or calibrated material samples).
@@ -13,8 +14,8 @@ const slug=s=>s.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
 const sample=(name,hex,wood=false,i=1)=>({id:slug(name),name,label:name,value:name,hex,colorHex:hex,swatch:solid(hex,wood,i)});
 export function withDemoCatalogSelection(customer,id){
  const selections=Array.isArray(customer.catalogSelections)?customer.catalogSelections:[];
- // Only the persisted base demo account or a validated temporary demo customer returned by getCustomer.
- if(customer.companyKey!=="demo"&&customer.companyKey!=="kpm-rep-demo"&&!(/^kpm-demo-[0-9a-f]{48}$/.test(customer.companyKey)&&customer.expiresAt&&Date.parse(customer.expiresAt)>Date.now()))return selections;
+ // Only configured demo aliases or validated demo access returned by getCustomer.
+ if(!isLegacyDemoKey(customer.companyKey)&&customer.companyKey!=="kpm-rep-demo"&&!(/^kpm-demo-[0-9a-f]{48}$/.test(customer.companyKey)&&customer.expiresAt&&Date.parse(customer.expiresAt)>Date.now()))return selections;
  const existing=selections.length?selections:(Array.isArray(customer.selectedCatalogs)?customer.selectedCatalogs.map(c=>typeof c==="string"?{catalogId:c,lineIds:[]}:c).filter(c=>c?.catalogId):[]);
  return [{catalogId:id,manufacturerId:id,lineIds:[]},...existing.filter(s=>s?.catalogId!==id)];
 }

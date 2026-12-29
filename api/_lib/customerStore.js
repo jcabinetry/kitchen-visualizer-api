@@ -1,5 +1,6 @@
 import { readPackUsage, packUsedKey } from "./previewPacks.js";
 import { DEMO_ACCESS_PREFIX, resolveDemoAccess } from "./demoAccess.js";
+import { LEGACY_DEMO_KEY, isLegacyDemoKey, isReservedDemoKey, demoTemplate, backupAndUnindexDemoTemplate } from "./demoTemplate.js";
 import { getRedis } from "./redisClient.js";
 
 const CUSTOMER_INDEX_KEY = "customers";
@@ -349,17 +350,17 @@ async function repairCustomerIndexes(redis, customers) {
   ]).catch(function() {});
 }
 
-export async function listCustomers() {
-  const redis = getRedis();
-  const keys = await readIndex();
+export async function listCustomers({redis=getRedis(),readKeys=readIndex,read=readCustomerByKey,repair=repairCustomerIndexes,backup=backupAndUnindexDemoTemplate}={}) {
+  try { if(!await backup(redis)) console.warn("Demo backup differs; legacy index retained."); } catch { console.warn("Demo backup unavailable; demo remains excluded from customer lists."); }
+  const keys = (await readKeys()).filter(key=>!isReservedDemoKey(cleanCompanyKey(key)));
   const customers = await Promise.all(
     keys.map(function(companyKey) {
-      return readCustomerByKey(companyKey);
+      return read(companyKey);
     })
   );
   const uniqueCustomers = new Map();
 
-  customers.filter(Boolean).forEach(function(customer) {
+  customers.filter(customer=>customer&&!isReservedDemoKey(customer.companyKey)).forEach(function(customer) {
     uniqueCustomers.set(customer.companyKey, customer);
   });
 
@@ -368,28 +369,29 @@ export async function listCustomers() {
       return a.companyName.localeCompare(b.companyName);
     });
 
-  await repairCustomerIndexes(redis, customerList);
+  await repair(redis, customerList);
 
   return customerList;
 }
 
-export async function getCustomer(companyKey) {
+export async function getCustomer(companyKey,{resolve=resolveDemoAccess,read=readCustomerByKey}={}) {
   const key=cleanCompanyKey(companyKey);
   if(key==="kpm-rep-demo")return {companyKey:key,companyName:"KPM Technology · Sales Demo",status:"active",monthlyLimit:100,branding:{primaryColor:"#075db9",accentColor:"#149bf2",logoUrl:"/favicon.png"},catalogSelections:[],selectedCatalogs:[]};
+  if(isLegacyDemoKey(key))return key===LEGACY_DEMO_KEY?demoTemplate(key):null;
   if(key.startsWith(DEMO_ACCESS_PREFIX)){
-    const access=await resolveDemoAccess(key);
+    const access=await resolve(key);
     if(!access)return null;
-    const base=await readCustomerByKey("demo");
-    if(!base||base.status!=="active")return null;
-    return {...base,...access,monthlyLimit:Math.min(base.monthlyLimit,access.monthlyLimit)};
+    return {...demoTemplate(key),...access};
   }
-  return readCustomerByKey(companyKey);
+  return read(companyKey);
 }
 
 export async function saveCustomer(input) {
+  if(isReservedDemoKey(cleanCompanyKey(input.companyKey)))throw Error("Demo templates are not customer accounts.");
   const redis = getRedis();
   const existing = input.companyKey ? await getCustomer(input.companyKey) : null;
   const customer = normalizeCustomer(input, existing);
+  if(isReservedDemoKey(customer.companyKey))throw Error("Demo templates are not customer accounts.");
 
   await writeCustomer(redis, customer);
 
@@ -397,6 +399,7 @@ export async function saveCustomer(input) {
 }
 
 export async function archiveCustomer(companyKey) {
+  if(isReservedDemoKey(cleanCompanyKey(companyKey)))throw Error("Demo templates are not customer accounts.");
   const existing = await getCustomer(companyKey);
 
   if (!existing) {
@@ -407,12 +410,13 @@ export async function archiveCustomer(companyKey) {
 }
 
 export async function deleteCustomer(companyKey) {
-  const redis = getRedis();
   const safeCompanyKey = cleanCompanyKey(companyKey);
 
+  if(isReservedDemoKey(safeCompanyKey))throw Error("Demo templates are not customer accounts.");
   if (!safeCompanyKey) {
     throw new Error("companyKey is required.");
   }
+  const redis=getRedis();
 
   await Promise.all([
     redis.srem(CUSTOMER_INDEX_KEY, safeCompanyKey),

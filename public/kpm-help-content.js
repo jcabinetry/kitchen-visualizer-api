@@ -203,7 +203,8 @@ add("demo-owner","demos","Create and send a temporary demo invitation","Give a p
 "Set the available duration (often 24 hours) and preview limit. Confirm the prospect and product context as shown.",
 "Generate the demo invitation. Review each product PIN, expiration and any errors before copying the instructions.",
 "Use Copy demo invitation and send only the intended customer-facing instructions. When both products are selected, confirm both separate PINs are present.",
-"Track expiry and usage in Demos/CRM. Refresh the demo status before offering a renewal or replacement."],"demo free trial 24 hour activation generate invitation PIN expiry customer demo both");
+"The demo uses a separate built-in product template (ABC Cabinets or ABC Epoxy); it is not a customer account. Its preview allowance and demo activity are tracked by PIN under Demos, not in customer subscription counts, revenue or commissions. Retired sample customer records are preserved for rollback and excluded from customer lists.",
+"Track expiry and usage in Demos/CRM. Refresh the demo status before offering a renewal or replacement."],"demo free trial 24 hour activation generate invitation PIN expiry customer demo both ABC Epoxy ABC Cabinets demo branding demo template sample customer missing customer list separate demo usage");
 add("demo-rep","demos","Representative demo activation from a prospect or Demo Center","How a rep creates a controlled demo for a customer.","Representative; owner controls allowance.","When a qualified prospect requests a demonstration.","Rep portal → prospect / Demo Center.",[["external:sales","Rep Demo Center"],["sales-crm","Owner CRM"],["demos","Owner demos"]],[
 "Sign in to the rep portal and open the correct prospect or Demo Center. Confirm the correct visualizer.",
 "Review remaining demo allowance and active demos before creating another one.",

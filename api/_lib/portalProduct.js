@@ -1,3 +1,4 @@
+import { isReservedDemoKey } from "./demoTemplate.js";
 import {createHash, randomUUID} from "node:crypto";
 import {getRedis} from "./redisClient.js";
 import {getCustomer,getCustomerUsage} from "./customerStore.js";
@@ -5,7 +6,7 @@ export const PRODUCT="cabinet";
 export const hash=v=>createHash("sha256").update(String(v)).digest("hex");
 const clean=(v,n=200)=>typeof v==="string"?v.trim().slice(0,n):"";
 export const validEmail=v=>typeof v==="string"&&v.length<=254&&/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(v);
-export const isCustomerKey=k=>typeof k==="string"&&/^[a-z0-9_-]{1,80}$/.test(k)&&k!=="demo"&&!k.startsWith("kpm-demo-")&&k!=="kpm-rep-demo";
+export const isCustomerKey=k=>typeof k==="string"&&/^[a-z0-9_-]{1,80}$/.test(k)&&!isReservedDemoKey(k);
 const fields=["upperColor","islandColor","doorStyle","hardware","countertop","backsplash","flooring","supplier","collection","coatingSystem","systemType","color","flakeColor","flakeBlend","baseCoat","primaryPigment","secondaryPigment","accentPigment","pattern","movement","finish","texture","stemWalls","concreteSteps"];
 export function normalizeInquiry(p){
  const name=clean(p.customerName,120),email=clean(p.customerEmail,254),phone=clean(p.customerPhone,40),notes=clean(p.notes,2000),zip=clean(p.customerZip,20);

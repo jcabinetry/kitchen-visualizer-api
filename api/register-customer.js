@@ -1,3 +1,4 @@
+import { isReservedDemoKey } from "./_lib/demoTemplate.js";
 import { requireAdmin } from "./_lib/adminAuth.js";
 import { getCustomer, saveCustomer, cleanCompanyKey } from "./_lib/customerStore.js";
 
@@ -12,6 +13,7 @@ export default async function handler(req, res) {
     const { name, id, limit, plan, email } = req.body || {};
     const companyKey = cleanCompanyKey(id);
     if (!name || !companyKey) return res.status(400).json({ error: "Missing customer name or ID" });
+    if(isReservedDemoKey(companyKey))return res.status(400).json({error:"Demo templates are not customer accounts."});
     const existing = await getCustomer(companyKey);
     if (existing) return res.status(200).json({ success: true, skipped: true, customer: existing });
     const customer = await saveCustomer({ companyKey, companyName: name, monthlyLimit: Number(limit || 50), plan: plan || "Trial", email: email || "", status: "active" });
