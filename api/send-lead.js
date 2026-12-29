@@ -1,3 +1,4 @@
+import {restrictedEdition} from "./_lib/kpmPlans.js";
 import {Resend} from "resend";
 import {getCustomer} from "./_lib/customerStore.js";
 import {captureInquiry,patchInquiry,escapeHtml,validEmail} from "./_lib/portalProduct.js";
@@ -11,7 +12,7 @@ export default async function handler(req,res){
  const p=req.body||{},key=typeof p.companyKey==="string"?p.companyKey.trim():"";
  if(!/^[a-z0-9_-]{1,80}$/.test(key))return res.status(400).json({error:"Invalid company account."});
  try{
-  const c=await getCustomer(key);if(!c)return res.status(404).json({error:"Company not found."});if(c.status&&c.status!=="active")return res.status(403).json({error:"Account inactive."});
+  const c=await getCustomer(key);if(!c)return res.status(404).json({error:"Company not found."});if(c.status&&c.status!=="active")return res.status(403).json({error:"Account inactive."});if(restrictedEdition(c,"lead"))return res.status(403).json({error:"Lead Generation is not included in your package."});
   let captured;try{captured=await captureInquiry(c,p,String(req.headers["x-vercel-forwarded-for"]||req.headers["x-forwarded-for"]||"unknown").split(",")[0])}catch(e){if(/^(Enter|Too many)/.test(e.message))return res.status(e.message.startsWith("Too many")?429:400).json({error:e.message});throw e;}
   if(captured.demo)return res.json({success:true,demo:true});
   const row=captured.row;if(!row)return res.status(503).json({error:"Could not confirm your request. Please retry."});
@@ -26,3 +27,4 @@ export default async function handler(req,res){
   return res.json({success:true,id:row.id,notification:status});
  }catch{return res.status(503).json({error:"The request could not be saved. Please try again."})}
 }
+

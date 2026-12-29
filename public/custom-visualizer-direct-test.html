@@ -677,13 +677,9 @@ const KV_COMPANY = {
       return false;
     }
 
-    if (KV_COMPANY.companyName && KV_COMPANY.monthlyLimit) {
-      return true;
-    }
-
-    try {
+try {
       const response = await fetch(
-        "https://kitchen-visualizer-api.vercel.app/api/company?companyKey=" +
+        "https://kitchen-visualizer-api.vercel.app/api/company?edition=lead&companyKey=" +
         encodeURIComponent(KV_COMPANY.companyKey),
         { cache: "no-store" }
       );
@@ -1749,3 +1745,4 @@ Powered by <span style="color:#6b7280;">KPM Technology</span>
 
 </div>
 <script defer src="/qr-photo-bridge.js?v=4" data-app="cabinet"></script>
+

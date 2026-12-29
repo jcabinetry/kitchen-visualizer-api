@@ -61,7 +61,7 @@ const root=new E();root.querySelector=k=>els[k.match(/data-help-([^\]]+)/)[1]];r
 const nav=[];
 const api=mount(root,{navigate:view=>nav.push(view)});
 api.open();assert.equal(els.results.children.length,12);assert.match(els.status.textContent,new RegExp(articles.length+" guides"));
-assert.match(els.paths.textContent,/New to KPM/);assert.equal(els.paths.children[1].children.length,5);
+assert.match(els.paths.textContent,/New to KPM/);assert.equal(els.paths.children[1].children.length,KPMHelpContent.paths.length);
 els.paths.children[1].children[0].children[2].click();assert.match(els.detail.textContent,/New to KPM|First time|new operator|new to|first time/i);els.reset.click();
 els.more.click();assert.equal(els.results.children.length,24);
 els.search.value="how do i add a new sales rep";els.search.listeners.input();
@@ -85,4 +85,5 @@ els.search.value="zzzx unknownthing";els.search.listeners.input();assert.match(e
 assert.match(html,/data-view="help"/);assert.match(html,/location.hash==="#help"\?"help"/);assert.match(html,/helpCenter\.forScreen\(current\);show\("help"\)/);
 assert.match(html,/\$\("hubHelpCenter"\)\.hidden=view!=="help"/);assert.match(css,/@media\(max-width:850px\).*grid-template-columns:1fr/);
 const inline=html.slice(html.indexOf('<script>\n"use strict";')+8,html.lastIndexOf("</script>"));new vm.Script(inline);
-console.log(articles.length+" guides, "+categories.length+" topics, "+authoredQuestions+" authored question rankings, "+paraphrases.length+" independent paraphrases, "+checkedFields+" control searches, five learning paths, all internal routes; UI mock search, filter, page, context, reset and navigation passed.");
+console.log(articles.length+" guides, "+categories.length+" topics, "+authoredQuestions+" authored question rankings, "+paraphrases.length+" independent paraphrases, "+checkedFields+" control searches, all learning paths, all internal routes; UI mock search, filter, page, context, reset and navigation passed.");
+

@@ -187,14 +187,16 @@ guide("customer-second-product","customers","Add the other visualizer for an exi
 guide("customer-plan-edit","customers","Change the plan, monthly limit or access status on one product","Apply owner-approved subscription configuration without confusing it with Stripe billing.","Owner","After a verified plan upgrade, downgrade or access change.","Customers → Open profile → Edit plan / access.",[["customers","Customer profile"],["payments","Stripe billing"]],["Correct product account and approved plan/price/billing change."],[
 "Search the company, select the correct product and open the customer profile.",
 "Review current plan, monthly allowance, access status, usage and purchased pack balances.",
-"Choose Edit plan / access. Use the available product plan and access fields; enter the agreed configuration exactly.",
+"Choose Edit plan / access. For new subscriptions to either product: Showroom & Sales — $149/month, 50 previews, showroom/sales edition only; Lead Generation — $199/month, 100 previews, website lead edition only; Complete Package — $299/month, 250 shared previews across both editions of that product. One-time setup: Cabinet $225; Floor Coating $299. Every package includes a branded Customer Portal, configured catalogs and support; homeowner lead inbox and alerts are for Lead Generation and Complete. Cabinet and Floor have separate subscriptions and balances.",
+"Starter, Professional, Premium and other historical plan names are not new-sale options. Existing customers retain their signed pricing, access and preview allowance until the owner approves an explicit change; never reprice or migrate them automatically.",
+
 "Confirm the saved profile and test the customer-facing link. A plan change is not the same thing as adding an extra purchased pack.",
 "Separately verify actual Stripe subscription price/status/interval if billing is changing. KPM's Payment Manager cannot write to Stripe.",
 "Review how the current included allowance is displayed for the period; don't assume a plan change resets historical usage."
 ],["Correct product plan and status, actual billing independently confirmed, existing credits checked."],[["Plan price on KPM differs from Stripe","Inspect real Stripe subscription and product configuration separately."],["Only need extra previews","Use Add preview pack rather than changing plan."]],["How do I upgrade a customer's plan?","Change subscription from starter to pro","How do I change monthly preview limit?","Where is Edit plan / access?","Lower customer subscription plan"]);
 guide("customer-pack-vs-plan","customers","Preview pack vs monthly plan vs demo allowance","Decide which of three separate preview limits to change.","Owner and rep","When someone says they ran out of previews.","Customer profile; Sales → Team → Demo allowance; Sales → Demos.",[["customers","Paid account usage"],["sales-team","Rep demo allowances"],["demos","Demo limits"]],["Confirm whether the request belongs to a paying customer, a demo PIN or a sales rep."],[
 "For paid customers, open the correct product profile. Check included monthly usage and remaining purchased pack credits.",
-"If they purchased a one-time pack, choose Add preview pack and use the real unique payment/invoice reference. Unused purchased credits are intended to roll over.",
+"If they purchased a one-time pack, choose Add preview pack and use the real unique payment/invoice reference. Unused purchased credits roll over; published packs are 25/$19, 50/$35, 100/$59 and 250/$129.",
 "If they are changing their recurring plan, choose Edit plan / access and verify actual Stripe billing separately.",
 "For a time-limited demo, inspect the individual product PIN limit and expiry in Demo Center.",
 "For a representative's total demo requests, use Team → Demo allowance. Do not give a lead a paying customer's key or increase an unrelated balance."
@@ -361,8 +363,8 @@ guide("stripe-connect-step","money","Configure the exact read-only Stripe connec
 guide("commission-math","money","Example: calculate a first payment and recurring commission","See how base-rate calculations differ from custom contractual terms.","Owner and representative","When checking a recorded commission entry.","Finances → Commissions; Sales → Team.",[["sales-commissions","Commission ledger"],["sales-team","Rep rates"]],["Actual received amount, applicable assigned rate and correct first/recurring classification."],[
 "Identify whether the ledger entry is a first or recurring payment for the relevant customer product.",
 "Find the applicable assigned rate and compare it to the signed agreement.",
-"For illustration only, on an actual $149 received first payment at 50%, the simple calculation is $149 × 0.50 = $74.50.",
-"For illustration only, on a later $149 received recurring payment at 20%, simple base-rate calculation is $149 × 0.20 = $29.80.",
+"Illustration only at 50% initial / 10% recurring, monthly subscription only: $149 → $74.50 first / $14.90 monthly; $199 → $99.50 / $19.90; $299 → $149.50 / $29.90. Use your actual assigned rates, not these example percentages.",
+"Company package changes update the quoted monthly price, not anyone’s agreed commission percentages. The calculator uses the rep’s assigned rates on the monthly subscription only; setup fees, taxes and discounts are excluded. The actual ledger uses the owner-confirmed received amount and applicable first-payment or recurring rate. Check the signed agreement for setup-fee treatment, custom tiers, annual terms and adjustments.",
 "Do not use these illustrative rates as universal policy; check the rep's actual assigned percentages and signed terms.",
 "Reconcile custom tiers, annual treatment, pay conditions, refunds and other contractual obligations separately as applicable."
 ],["Ledger amount agrees with actual recorded paid amount and applicable rate or documented reconciliation."],[["Rate looks wrong","Check rep, customer product assignment and payment type."],["Annual invoice is large","Consult the actual annual treatment in the agreement; automation is flat-rate only."]],["How do I calculate 50% commission?","What does a rep make on a 149 dollar subscription?","How much commission on a sale?","Calculate recurring commission"]);
@@ -502,6 +504,7 @@ guide("customer-confirm-checklist","customers","Final check before giving a payi
 ],["Real customer link opens intended access and catalog; account, billing and docs match."],[["Branding/catalog incorrect","Fix the account's settings before handoff."],["Test asks for expired demo PIN","Re-copy paid product link."],["Payment unverified","Resolve before delivering approved paying access."]],["What do I check before sending customer link?","Customer onboarding final checklist","How do I launch a new visualizer customer?","How do I know customer is ready?"]);
 // Common questions for the original broad guides. Each wording is indexed independently.
 const questionIndex={
+"current-packages":["What are the current packages and monthly prices?","What is the Cabinet setup fee?","What is the Floor Coating setup fee?","How do I send the right Stripe checkout link for a new package?","How much does the Complete Package cost?","Which new package includes both editions?","What happens to old Starter Professional Premium plans?"],
  daily:["What do I need to do every morning as the owner?","How do I run KPM day to day?","Owner daily checklist"],
  navigation:["Where is everything in KPM?","What does each menu do?","Where do I find the admin sales and visualizers?"],
  lifecycle:["What is the complete customer onboarding process?","How does a customer go from prospect to paid customer?","What happens from first call to sale and renewal?"],
@@ -550,7 +553,7 @@ const questionIndex={
  analytics:["How much money did I make?","Where do I see profit or revenue?","How do I see monthly recurring revenue?","Revenue calculator"],
  "billing-change":["How do I refund a customer?","How do I cancel Stripe subscription?","How do I stop or pause billing?","Stripe payment failed"],
  communications:["How do I assign a rep business email and phone?","Where do I set a rep's communications?","How do I tie sales rep to their phone number?"],
- "google-provision":["Google account creation","How do I integrate automatic Google account creation?","How do I connect Google provisioning?","How do I enable automatic Google Voice licensing?"],
+ "google-provision":["Google account creation","How do I integrate automatic Google account creation?","How do I connect Google provisioning?","How do I enable automatic Google Voice licensing?","How do I enable and license Google users automatically?"],
  voice:["How do I set up Google Voice?","How do I assign a phone number?","Google Voice subscription setup","How do I get reps calling?"],
  "voice-ios":["How does my sales rep install Google Voice on iPhone?","How do I set up Gmail and Voice on my phone?","How do I test the rep's phone app?"],
  "old-number":["How do I keep the number already on my website?","How do I transfer my existing Google Voice number?","Can I move my personal Voice number to business?"],
@@ -574,3 +577,4 @@ const questionIndex={
 };
 for(const [id,qs] of Object.entries(questionIndex)){const a=byId.get(id);if(a)a.questions=[...new Set([...(a.questions||[]),...qs])];}
 })(typeof window==="undefined"?globalThis:window);
+

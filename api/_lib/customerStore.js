@@ -1,3 +1,4 @@
+import {standardPlan,PACKAGE_VERSION} from "./kpmPlans.js";
 import { readPackUsage, packUsedKey } from "./previewPacks.js";
 import { DEMO_ACCESS_PREFIX, resolveDemoAccess } from "./demoAccess.js";
 import { LEGACY_DEMO_KEY, isLegacyDemoKey, isReservedDemoKey, demoTemplate, backupAndUnindexDemoTemplate } from "./demoTemplate.js";
@@ -236,6 +237,7 @@ function normalizeCustomer(input = {}, existing = null) {
     monthlyLimit: toPositiveInteger(source.monthlyLimit ?? existingSource?.monthlyLimit),
     monthlyPrice: toMoneyNumber(source.monthlyPrice ?? source.price ?? source.subscriptionPrice ?? existingSource?.monthlyPrice ?? existingSource?.price ?? existingSource?.subscriptionPrice, 0),
     plan: textValue(source.plan, existingSource?.plan),
+    packageVersion: textValue(source.packageVersion, existingSource?.packageVersion),
     contact: {
       name: fieldText(contactSource, existingContact, "name"),
       title: fieldText(contactSource, existingContact, "title"),
@@ -390,6 +392,11 @@ export async function saveCustomer(input) {
   if(isReservedDemoKey(cleanCompanyKey(input.companyKey)))throw Error("Demo templates are not customer accounts.");
   const redis = getRedis();
   const existing = input.companyKey ? await getCustomer(input.companyKey) : null;
+  const newPlan=standardPlan(input.plan);
+  // Only new customers or explicit plan changes adopt the new schedule. Other edits keep existing terms.
+  const changedPlan=!!newPlan&&(!existing||String(existing.plan)!==String(input.plan));
+  const legacyOnboarding=Object.hasOwn(input,"packageVersion")&&input.packageVersion!==PACKAGE_VERSION;
+  if(changedPlan&&!legacyOnboarding) input={...input,plan:newPlan.name,monthlyLimit:newPlan.limit,monthlyPrice:newPlan.price,packageVersion:PACKAGE_VERSION};
   const customer = normalizeCustomer(input, existing);
   if(isReservedDemoKey(customer.companyKey))throw Error("Demo templates are not customer accounts.");
 
@@ -450,3 +457,4 @@ export async function resetCustomerUsage(companyKey, monthKey = getMonthKey()) {
 
   return getCustomerUsage(safeCompanyKey, monthKey);
 }
+

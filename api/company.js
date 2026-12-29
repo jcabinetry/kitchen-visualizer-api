@@ -1,3 +1,4 @@
+import {restrictedEdition,editionAccess,PACKAGE_VERSION} from "./_lib/kpmPlans.js";
 import { DEMO_CATALOG_ID, withDemoCatalogSelection } from "./_lib/kpmDemoCatalog.js";
 import { setCorsHeaders } from "./_lib/cors.js";
 import { cleanCompanyKey, getCustomer } from "./_lib/customerStore.js";
@@ -27,6 +28,7 @@ function publicCompany(customer) {
     companyName: customer.companyName || customer.companyKey,
     companyKey: customer.companyKey,
     monthlyLimit: customer.monthlyLimit,
+    ...(customer.packageVersion===PACKAGE_VERSION?{allowedEditions:editionAccess("cabinet",customer.plan,customer.packageVersion)}:{}),
     phone,
     email,
     city,
@@ -86,8 +88,11 @@ export default async function handler(req, res) {
       return res.status(403).json({ error: "This visualizer is not active." });
     }
 
+    const edition=String(req.query.edition||"");
+    if(edition&&restrictedEdition(customer,edition))return res.status(403).json({error:"This visualizer edition is not included in your package. Contact KPM to review your access."});
     return res.status(200).json(publicCompany(customer));
   } catch (error) {
     return res.status(400).json({ error: error?.message || "Company lookup failed." });
   }
 }
+

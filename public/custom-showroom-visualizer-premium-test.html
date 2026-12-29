@@ -866,13 +866,9 @@ const KV_COMPANY = {
       return false;
     }
 
-    if (KV_COMPANY.companyName && KV_COMPANY.monthlyLimit) {
-      return true;
-    }
-
-    try {
+try {
       const response = await fetch(
-        "/api/company?companyKey=" +
+        "/api/company?edition=showroom&companyKey=" +
         encodeURIComponent(KV_COMPANY.companyKey),
         { cache: "no-store" }
       );
@@ -2883,3 +2879,4 @@ It should not look like a different kitchen.
 <script defer src="/qr-photo-bridge.js?v=4" data-app="cabinet"></script>
 </body>
 </html>
+

@@ -868,13 +868,9 @@ const KV_COMPANY = {
       return false;
     }
 
-    if (KV_COMPANY.companyName && KV_COMPANY.monthlyLimit) {
-      return true;
-    }
-
-    try {
+try {
       const response = await fetch(
-        "/api/company?companyKey=" +
+        "/api/company?edition=lead&companyKey=" +
         encodeURIComponent(KV_COMPANY.companyKey),
         { cache: "no-store" }
       );
@@ -2924,3 +2920,4 @@ async function kpmLeadThumb(src){
 <script defer src="/qr-photo-bridge.js?v=4" data-app="cabinet"></script>
 </body>
 </html>
+

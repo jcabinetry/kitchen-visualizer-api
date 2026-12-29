@@ -1659,13 +1659,9 @@ body{
       return false;
     }
 
-    if (KV_COMPANY.companyName && KV_COMPANY.monthlyLimit) {
-      return true;
-    }
-
-    try {
+try {
       const response = await fetch(
-        "https://kitchen-visualizer-api.vercel.app/api/company?companyKey=" +
+        "https://kitchen-visualizer-api.vercel.app/api/company?edition=showroom&companyKey=" +
         encodeURIComponent(KV_COMPANY.companyKey),
         { cache: "no-store" }
       );
@@ -2633,6 +2629,53 @@ packetBtn.addEventListener("click", function() {
   });
 })();
 </script>
+<style>
+.cv-mobile-photo-tips{
+  display:block!important;
+  margin:14px 0 26px!important;
+  padding:14px 16px!important;
+  border-radius:18px!important;
+  background:#fff!important;
+  border:1px solid #e5e7eb!important;
+  box-shadow:0 8px 20px rgba(15,23,42,.05)!important;
+}
+
+.cv-mobile-photo-tips strong{
+  display:block!important;
+  font-size:15px!important;
+  color:var(--kv-primary,#2563eb)!important;
+  margin-bottom:6px!important;
+}
+
+.cv-mobile-photo-tips ul{
+  margin:0!important;
+  padding-left:18px!important;
+  color:#6b7280!important;
+  font-size:13px!important;
+  line-height:1.45!important;
+}
+
+.cv-mobile-photo-tips li{
+  margin:2px 0!important;
+}  
+      .cv-v2-progress{
+  display:block!important;
+  height:10px!important;
+  border-radius:999px!important;
+  background:rgba(255,255,255,.28)!important;
+  overflow:hidden!important;
+  margin:14px 0 0!important;
+}
+
+.cv-v2-progress span{
+  display:block!important;
+  height:100%!important;
+  width:20%;
+  border-radius:999px!important;
+  background:white!important;
+  transition:.25s ease!important;
+}
+</style>
 <script>
 (function(){
   function startPremiumV2Shell(){
@@ -2720,51 +2763,6 @@ packetBtn.addEventListener("click", function() {
       "</ul>"+
     "</div>"
   );
-}
-    .cv-mobile-photo-tips{
-  display:block!important;
-  margin:14px 0 26px!important;
-  padding:14px 16px!important;
-  border-radius:18px!important;
-  background:#fff!important;
-  border:1px solid #e5e7eb!important;
-  box-shadow:0 8px 20px rgba(15,23,42,.05)!important;
-}
-
-.cv-mobile-photo-tips strong{
-  display:block!important;
-  font-size:15px!important;
-  color:var(--kv-primary,#2563eb)!important;
-  margin-bottom:6px!important;
-}
-
-.cv-mobile-photo-tips ul{
-  margin:0!important;
-  padding-left:18px!important;
-  color:#6b7280!important;
-  font-size:13px!important;
-  line-height:1.45!important;
-}
-
-.cv-mobile-photo-tips li{
-  margin:2px 0!important;
-}  
-      .cv-v2-progress{
-  display:block!important;
-  height:10px!important;
-  border-radius:999px!important;
-  background:rgba(255,255,255,.28)!important;
-  overflow:hidden!important;
-  margin:14px 0 0!important;
-}
-
-.cv-v2-progress span{
-  display:block!important;
-  height:100%!important;
-  width:20%;
-  border-radius:999px!important;
-  background:white!important;
-  transition:.25s ease!important;
 }
       nodes.filter(Boolean).forEach(function(n){ panel.appendChild(n); });
       return panel;
@@ -3017,3 +3015,4 @@ Powered by <span style="color:#6b7280;">KPM Technology</span>
 </div>
 
 <script defer src="/qr-photo-bridge.js?v=4" data-app="cabinet"></script>
+

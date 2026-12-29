@@ -1,3 +1,4 @@
+import {editionAccess} from "./_lib/kpmPlans.js";
 import {db,safeUser,safeAccount,authenticate,newSession,sessionKey,rate,login,redeem,reset,addEmployee,patchUser,userKey,issueInvite} from "./_lib/portalAccounts.js";
 import {runProduct} from "./_lib/portalRemote.js";
 import {pushKeys,setSubscription} from "./_lib/portalNotify.js";
@@ -5,14 +6,7 @@ const COOKIE="__Host-kpm_customer";
 const ORIGINS=new Set(["https://admin.kpmvisuals.com","https://portal.kpmvisuals.com","https://showroom.kpmvisuals.com","https://kitchen-visualizer-api.vercel.app"]);
 const cookie=req=>String(req.headers.cookie||"").split(/;\s*/).find(x=>x.startsWith(COOKIE+"="))?.slice(COOKIE.length+1)||"";
 const setCookie=(res,t,max=604800)=>res.setHeader("Set-Cookie",COOKIE+"="+t+"; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age="+max);
-export function allowedVersions(product,plan){
- if(product==="cabinet")return ["showroom","lead"]; // Preserve the existing Cabinet package entitlements.
- const p=String(plan||"").trim().toLowerCase();
- if(p==="showroom & sales"||p==="showroom and sales")return ["showroom"];
- if(p==="lead generation")return ["lead"];
- if(["complete package","complete"].includes(p))return ["showroom","lead"];
- return []; // Unrecognized legacy/custom Floor plans require owner review.
-}
+export function allowedVersions(product,plan,version){return editionAccess(product,plan,version);}
 export function publicLead(row){const {emailRecipients,companyKey,...safe}=row;return safe;}
 export async function resolveRef(a,b){const ref=a.refs.find(x=>x.product===b.product&&x.key===b.key);if(!ref)throw Error("Product not assigned to this account.");return ref;}
 export default async function handler(req,res){
@@ -32,14 +26,14 @@ export default async function handler(req,res){
   const session=await authenticate(token,d);if(!session)return res.status(401).json({error:"Sign in to your customer account."});
   const {a,u}=session;
   if(action==="dashboard"){
-   const snapshots=await Promise.all(a.refs.map(async ref=>{try{const x=await runProduct(ref,"snapshot",{includeBranding:true});if(u.role!=="owner"){delete x.price;delete x.billingStatus;delete x.renewalDate;}return {...x,access:allowedVersions(ref.product,x.plan)}}catch{return {ref,unavailable:true}}}));
+   const snapshots=await Promise.all(a.refs.map(async ref=>{try{const x=await runProduct(ref,"snapshot",{includeBranding:true});if(u.role!=="owner"){delete x.price;delete x.billingStatus;delete x.renewalDate;}return {...x,access:allowedVersions(ref.product,x.plan,x.packageVersion)}}catch{return {ref,unavailable:true}}}));
    // Prefer the original master customer account. Linked products cannot change the portal theme.
    const master=snapshots.find(p=>!p.unavailable&&p.ref.key===a.number&&p.branding)||snapshots.find(p=>!p.unavailable&&p.branding);
    const products=snapshots.map(({branding,...product})=>product);
    return res.json({account:safeAccount(a),user:safeUser(u),branding:master?.branding||null,products,users:u.role==="owner"?(await Promise.all(a.users.map(id=>d.get(userKey(id))))).filter(Boolean).map(safeUser):undefined});
   }
   if(["list","update","detail"].includes(action)){
-   const ref=await resolveRef(a,b);const snap=await runProduct(ref,"snapshot");if(!allowedVersions(ref.product,snap.plan).includes("lead"))return res.status(403).json({error:"Lead inbox is not included in this product plan."});
+   const ref=await resolveRef(a,b);const snap=await runProduct(ref,"snapshot");if(!allowedVersions(ref.product,snap.plan,snap.packageVersion).includes("lead"))return res.status(403).json({error:"Lead inbox is not included in this product plan."});
    const data=await runProduct(ref,action,action==="list"?{offset:b.offset}:{id:b.id,opened:b.opened,status:b.status,notes:b.notes});
    return res.json(action==="list"?{total:data.total,rows:data.rows.map(publicLead)}:{row:publicLead(data.row),...(action==="detail"?{photos:data.photos}: {})});
   }
@@ -56,3 +50,4 @@ export default async function handler(req,res){
   return res.status(400).json({error:"Unknown action."});
  }catch(e){return res.status(400).json({error: /^(Incorrect|Invalid|Invitation|Account|Enter|Email already|Owner permission|Product not|Unsupported|Too many)/.test(e.message)?e.message:"Unable to complete the request. Please retry."})}
 }
+

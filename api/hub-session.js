@@ -38,6 +38,7 @@ async function completeOnboarding(record,ownerToken,b){
  const url=new URL("/api/admin/customers",o.productId==="cabinet"?admin:"https://floor-coating-visualizer.vercel.app");url.searchParams.set("companyKey",key);
  const {customer}=await (await call(url,access[o.productId])).json();
  if(customer?.companyKey!==key||customer.status!=="active"||customer.crm?.notes!=="KPM onboarding "+id)throw Error("Active customer account could not be verified.");
+ if(o.fields?.packageVersion==="kpm-standard-v1"&&(customer.packageVersion!==o.fields.packageVersion||customer.plan!==o.fields.plan||Number(customer.monthlyLimit)!==Number(o.fields.limit)||Number(customer.monthlyPrice)!==Number(o.fields.monthly)))throw Error("Plan, allowance or price does not match the reviewed application. Review the product account before finalizing.");
  const account={kind:o.productId,id:key,name:o.fields.company,createdAt:customer.createdAt||""};
  const docs=await (await call(admin+"/api/admin/legal-documents",ownerToken,{action:"profileList",account},admin)).json();
  const required=(o.documents||[]).map(d=>({filename:"Signed "+d.id.slice(0,8)+" - "+String(d.filename||"Signed document").replace(/[^a-zA-Z0-9 ._()-]/g,"_").replace(/\.pdf$/i,"").trim().slice(0,90)+".pdf",sha:d.sha}));
@@ -239,3 +240,4 @@ export default async function handler(req,res){
   return res.status(200).json({...mint(record),tabToken:next});
  }catch(error){return res.status(500).json({error:"Owner sign-in is temporarily unavailable."})}
 }
+

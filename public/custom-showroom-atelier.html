@@ -872,14 +872,10 @@ const KV_COMPANY = {
       return false;
     }
 
-    if (KV_COMPANY.companyName && KV_COMPANY.monthlyLimit) {
-      return true;
-    }
-
     try {
       const response = await fetch(
         "/api/company?companyKey=" +
-        encodeURIComponent(KV_COMPANY.companyKey),
+        encodeURIComponent(KV_COMPANY.companyKey) + "&edition=showroom",
         { cache: "no-store" }
       );
 
@@ -3689,3 +3685,4 @@ body.kv-studio-preview .kv-wrap{width:100%!important;max-width:none!important;ma
 <script defer src="/qr-photo-bridge.js?v=4" data-app="cabinet"></script>
 </body>
 </html>
+

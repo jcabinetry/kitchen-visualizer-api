@@ -442,7 +442,7 @@
         {name:"websiteUrl",label:"Website",path:"public.websiteUrl",fallback:"websiteUrl",type:"url"},
         {name:"estimateUrl",label:"Estimate URL",path:"public.estimateUrl",fallback:"estimateUrl",type:"url"},
         {name:"status",label:"Status",path:"status",type:"select",options:["active","archived"]},
-        {name:"plan",label:"Plan",path:"plan",type:"select",options:["Trial","Starter","Professional","Enterprise"]}
+        {name:"plan",label:"Plan",path:"plan",type:"select",options:[...new Set(["Showroom & Sales","Lead Generation","Complete Package","Trial",...(record?.plan?[String(record.plan)]:[])])]}
       ],payload:function(){const websiteUrl=readWorkspaceField("company","websiteUrl");const estimateUrl=readWorkspaceField("company","estimateUrl");return {companyName:readWorkspaceField("company","companyName"),status:readWorkspaceField("company","status"),plan:readWorkspaceField("company","plan"),public:{websiteUrl,estimateUrl},websiteUrl,customerPageUrl:websiteUrl,estimateUrl,branding:{websiteUrl,customerPageUrl:websiteUrl,estimateUrl}};}},
       {id:"contact",title:"Primary Contact",fields:[
         {name:"name",label:"Contact Name",path:"contact.name"},
@@ -692,3 +692,4 @@
     enhanceWhenAvailable();
   });
 })();
+
