@@ -41,13 +41,22 @@ export async function readInquiries(company,{db=getRedis(),offset=0,limit=75}={}
  const ids=await db.zrange(index(company),offset,offset+limit-1,{rev:true});
  return ids.length?(await db.mget(...ids.map(i=>item(company,i)))).filter(Boolean):[];
 }
+// Expose only the customer's public logo and palette when the authenticated portal requests them.
+export function portalBranding(c){
+ const b=c.branding||{},origin=PRODUCT==="floor"?"https://floor-coating-visualizer.vercel.app":"https://showroom.kpmvisuals.com";
+ const color=(...values)=>{for(const v of values){if(typeof v!=="string")continue;const h=v.trim();if(/^#[0-9a-f]{6}$/i.test(h))return h.toLowerCase();if(/^#[0-9a-f]{3}$/i.test(h))return "#"+h.slice(1).split("").map(x=>x+x).join("").toLowerCase()}return ""};
+ const val=String(c.logoUrl||b.logoUrl||"").trim();let logoUrl="";
+ if(val.length<=1000000&&/^data:image\/(?:png|jpe?g|webp|gif|avif);base64,[a-z0-9+/]+={0,2}$/i.test(val))logoUrl=val;
+ else if(val&&val.length<=2048&&!/^data:/i.test(val)){try{const url=new URL(val,origin);if(url.protocol==="https:"&&!url.username&&!url.password)logoUrl=url.href}catch{}}
+ return {logoUrl,primaryColor:color(c.primaryColor,b.primaryColor),secondaryColor:color(c.secondaryColor,b.secondaryColor),accentColor:color(c.accentColor,b.accentColor),backgroundColor:color(c.backgroundColor,b.backgroundColor),cardColor:color(c.cardColor,b.cardColor)};
+}
 export async function productAction(ref,action,body={}){
  if(ref.product!==PRODUCT||!isCustomerKey(ref.key))throw Error("Invalid product account.");
  const c=await getCustomer(ref.key);
  if(!c||c.status!=="active"||String(c.createdAt||"")!==String(ref.createdAt||""))throw Error("Product account inactive or changed.");
  if(action==="snapshot"){
   const usage=await getCustomerUsage(c.companyKey);
-  return {ref:identity(c),name:c.companyName,plan:c.plan,price:c.monthlyPrice,limit:c.monthlyLimit,usage,renewalDate:c.billing?.renewalDate||"",billingStatus:c.billing?.status||"",email:c.contact?.email||c.email||"",website:c.public?.websiteUrl||c.websiteUrl||"",leadCount:Number(await getRedis().zcard(index(c))),unreadCount:Number(await getRedis().scard(unreadKey(c))),newCount:Number(await getRedis().scard(newKey(c)))};
+  return {ref:identity(c),name:c.companyName,...(body.includeBranding===true?{branding:portalBranding(c)}:{}),plan:c.plan,price:c.monthlyPrice,limit:c.monthlyLimit,usage,renewalDate:c.billing?.renewalDate||"",billingStatus:c.billing?.status||"",email:c.contact?.email||c.email||"",website:c.public?.websiteUrl||c.websiteUrl||"",leadCount:Number(await getRedis().zcard(index(c))),unreadCount:Number(await getRedis().scard(unreadKey(c))),newCount:Number(await getRedis().scard(newKey(c)))};
  }
  if(action==="list")return {rows:await readInquiries(c,{offset:Math.max(0,Math.min(100000,Number(body.offset)||0)),limit:75}),total:Number(await getRedis().zcard(index(c)))};
  if(action==="detail"){

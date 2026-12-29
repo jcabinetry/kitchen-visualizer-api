@@ -32,8 +32,11 @@ export default async function handler(req,res){
   const session=await authenticate(token,d);if(!session)return res.status(401).json({error:"Sign in to your customer account."});
   const {a,u}=session;
   if(action==="dashboard"){
-   const products=await Promise.all(a.refs.map(async ref=>{try{const x=await runProduct(ref,"snapshot");if(u.role!=="owner"){delete x.price;delete x.billingStatus;delete x.renewalDate;}return {...x,access:allowedVersions(ref.product,x.plan)}}catch{return {ref,unavailable:true}}}));
-   return res.json({account:safeAccount(a),user:safeUser(u),products,users:u.role==="owner"?(await Promise.all(a.users.map(id=>d.get(userKey(id))))).filter(Boolean).map(safeUser):undefined});
+   const snapshots=await Promise.all(a.refs.map(async ref=>{try{const x=await runProduct(ref,"snapshot",{includeBranding:true});if(u.role!=="owner"){delete x.price;delete x.billingStatus;delete x.renewalDate;}return {...x,access:allowedVersions(ref.product,x.plan)}}catch{return {ref,unavailable:true}}}));
+   // Prefer the original master customer account. Linked products cannot change the portal theme.
+   const master=snapshots.find(p=>!p.unavailable&&p.ref.key===a.number&&p.branding)||snapshots.find(p=>!p.unavailable&&p.branding);
+   const products=snapshots.map(({branding,...product})=>product);
+   return res.json({account:safeAccount(a),user:safeUser(u),branding:master?.branding||null,products,users:u.role==="owner"?(await Promise.all(a.users.map(id=>d.get(userKey(id))))).filter(Boolean).map(safeUser):undefined});
   }
   if(["list","update","detail"].includes(action)){
    const ref=await resolveRef(a,b);const snap=await runProduct(ref,"snapshot");if(!allowedVersions(ref.product,snap.plan).includes("lead"))return res.status(403).json({error:"Lead inbox is not included in this product plan."});
