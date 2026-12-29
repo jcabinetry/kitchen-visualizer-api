@@ -1,4 +1,3 @@
-import {isLegacyDemoKey} from "./demoTemplate.js";
 import { isLegacyDemoKey } from "./demoTemplate.js";
 // Quota state is kept exclusively in the app's configured Redis store.
 // Never accept a browser-supplied URL, credential, or registered allowance.
