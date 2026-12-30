@@ -92,7 +92,7 @@ export default async function handler(req, res) {
     }
 
     if (req.method === "POST") {
-      const customer = await saveCustomer(req.body || {});
+      const customer = await saveCustomer(req.body || {}, {createOnly: req.body?.createOnly === true});
       return res.status(200).json({ customer });
     }
 
