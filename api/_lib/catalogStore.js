@@ -1,4 +1,5 @@
 import { getRedis } from "./redisClient.js";
+import { TIMELESS_CATALOG_ID, getTimelessCabinetCatalog } from "./timelessCabinetCatalog.js";
 import { DEMO_CATALOG_ID, getDemoCatalog, refreshDemoDoorPhotos } from "./kpmDemoCatalog.js";
 
 const CATALOG_INDEX_KEY = "visualizer:catalogs:index";
@@ -82,12 +83,11 @@ function normalizeCatalog(input = {}, existing = null) {
   };
 }
 
-export async function listCatalogs() {
-  const redis = getRedis();
+export async function listCatalogs({ redis = getRedis() } = {}) {
   const ids = toList(await redis.smembers(CATALOG_INDEX_KEY).catch(function() { return []; }));
   const catalogs = await Promise.all(
-    [...new Set([...ids, DEMO_CATALOG_ID])].map(function(id) {
-      return getCatalog(id).catch(function() { return null; });
+    [...new Set([...ids, DEMO_CATALOG_ID, TIMELESS_CATALOG_ID])].map(function(id) {
+      return getCatalog(id, { redis }).catch(function() { return null; });
     })
   );
 
@@ -96,12 +96,15 @@ export async function listCatalogs() {
     .sort(function(a, b) { return a.name.localeCompare(b.name); });
 }
 
-export async function getCatalog(catalogId) {
-  const redis = getRedis();
+export async function getCatalog(catalogId, { redis = getRedis() } = {}) {
   const safeId = cleanCatalogId(catalogId);
   if (!safeId) return null;
   const raw = await redis.get(catalogKey(safeId));
-  if (!raw) return safeId === DEMO_CATALOG_ID ? getDemoCatalog() : null;
+  if (!raw) {
+    if(safeId === DEMO_CATALOG_ID) return getDemoCatalog();
+    if(safeId === TIMELESS_CATALOG_ID) return getTimelessCabinetCatalog();
+    return null;
+  }
   const catalog = normalizeCatalog(raw, { catalogId: safeId });
   return safeId === DEMO_CATALOG_ID ? refreshDemoDoorPhotos(catalog) : catalog;
 }
