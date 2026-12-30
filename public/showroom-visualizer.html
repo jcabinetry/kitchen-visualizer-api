@@ -12,6 +12,7 @@ const KV_COMPANY = {
 </script>
   
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="/kpm-design-packet.js?v=1"></script>
 
 <style>
 *{box-sizing:border-box;}
@@ -1311,10 +1312,6 @@ It should look like the existing doors, drawers, and cabinet faces were professi
     const jsPDF = window.jspdf.jsPDF;
     const doc = new jsPDF("p", "pt", "letter");
 
-    const pageWidth = doc.internal.pageSize.getWidth();
-    const margin = 42;
-    let y = 44;
-
     const upperColorText = colorInput.options[colorInput.selectedIndex].text;
     const baseColorText = islandInput.value === "" ? "Same as Main" : islandInput.options[islandInput.selectedIndex].text;
     const doorStyleText = cleanDoorStyleText(styleInput.value);
@@ -1331,170 +1328,13 @@ It should look like the existing doors, drawers, and cabinet faces were professi
     const salesperson = clientInfo.salesperson || "-";
     const projectNotes = clientInfo.notes || "-";
 
-    doc.setFillColor(248, 250, 252);
-    doc.rect(0, 0, pageWidth, 792, "F");
-
-    const logoElement = document.getElementById("kv_logo");
-    const logoSrc = KV_COMPANY.logoUrl || (logoElement && logoElement.src ? logoElement.src : "");
-    const logoDataUrl = await loadImageAsDataUrlForPdf(logoSrc);
-    const hasLogo = !!logoDataUrl;
-
-    if (hasLogo) {
-      try {
-        doc.setFillColor(255, 255, 255);
-        doc.roundedRect(margin, y - 12, 92, 58, 10, 10, "F");
-        doc.addImage(logoDataUrl, getPdfImageType(logoDataUrl), margin + 12, y - 4, 68, 42);
-      } catch (err) {
-        console.log("Logo could not be added to PDF.");
-      }
-    }
-
-    const titleX = hasLogo ? margin + 112 : margin;
-
-    doc.setTextColor(17, 24, 39);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(24);
-    doc.text("Kitchen Design Preview", titleX, y);
-
-    y += 26;
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(12);
-    doc.setTextColor(75, 85, 99);
-    doc.text(KV_COMPANY.companyName + " | " + KV_COMPANY.phone, titleX, y);
-
-    y += 24;
-    doc.setDrawColor(229, 231, 235);
-    doc.line(margin, y, pageWidth - margin, y);
-
-    y += 30;
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(15);
-    doc.setTextColor(17, 24, 39);
-    doc.text("Client / Project Information", margin, y);
-
-    y += 20;
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(11);
-    doc.setTextColor(55, 65, 81);
-    doc.text("Prepared For: " + clientName, margin, y);
-    doc.text("Date: " + packetDate, margin + 250, y);
-
-    y += 16;
-    doc.text("Phone: " + clientPhone, margin, y);
-    doc.text("Email: " + clientEmail, margin + 250, y, { maxWidth: pageWidth - margin - 250 });
-
-    y += 16;
-    doc.text("Project Address: " + projectAddress, margin, y, { maxWidth: pageWidth - margin * 2 });
-
-        y += 16;
-    doc.text("Prepared By: " + salesperson, margin, y);
-
-    y += 16;
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(16);
-    doc.setTextColor(22, 101, 52);
-    doc.text("Project Total: " + projectTotal, margin, y);
-
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(11);
-    doc.setTextColor(55, 65, 81);
-
-    if (projectNotes && projectNotes !== "-") {
-      y += 16;
-      doc.text("Project Notes: " + projectNotes, margin, y, { maxWidth: pageWidth - margin * 2 });
-      y += 12;
-    }
-
-    y += 26;
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(15);
-    doc.setTextColor(17, 24, 39);
-    doc.text("Company Information", margin, y);
-
-    y += 20;
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(11);
-    doc.setTextColor(55, 65, 81);
-    doc.text("Company: " + (KV_COMPANY.companyName || "-"), margin, y);
-    doc.text("Phone: " + (KV_COMPANY.phone || "-"), margin + 250, y);
-
-    y += 16;
-    doc.text("Email: " + (KV_COMPANY.email || "-"), margin, y);
-
-    y += 16;
-    doc.text("Website: " + (KV_COMPANY.estimateUrl || "-"), margin, y, { maxWidth: pageWidth - margin * 2 });
-
-    y += 34;
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(15);
-    doc.setTextColor(17, 24, 39);
-    doc.text("Selected Design Options", margin, y);
-
-    y += 20;
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(11);
-    doc.setTextColor(55, 65, 81);
-    doc.text("Upper Cabinet Color: " + upperColorText, margin, y);
-    doc.text("Base Cabinet Color: " + baseColorText, margin + 250, y);
-
-    y += 16;
-    doc.text("Door Style: " + doorStyleText, margin, y);
-    doc.text("Hardware: " + hardwareText, margin + 250, y);
-
-    y += 16;
-    doc.text("Countertops: " + countertopTextPdf, margin, y);
-    doc.text("Backsplash: " + backsplashTextPdf, margin + 250, y);
-
-    y += 16;
-    doc.text("Flooring: " + flooringTextPdf, margin, y);
-
-    y += 32;
-    const imageWidth = (pageWidth - margin * 2 - 18) / 2;
-    const imageHeight = 190;
-
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(14);
-    doc.setTextColor(17, 24, 39);
-    doc.text("Before", margin, y);
-    doc.text("After", margin + imageWidth + 18, y);
-
-    y += 10;
-
-    const beforeSize = await getImageSizeForPdf(afterImg.src, imageWidth, imageHeight);
-    const afterSize = await getImageSizeForPdf(beforeImg.src, imageWidth, imageHeight);
-
-    doc.setFillColor(255, 255, 255);
-    doc.roundedRect(margin, y, imageWidth, imageHeight, 10, 10, "F");
-    doc.roundedRect(margin + imageWidth + 18, y, imageWidth, imageHeight, 10, 10, "F");
-
-    doc.addImage(afterImg.src, "JPEG", margin + (imageWidth - beforeSize.width) / 2, y + (imageHeight - beforeSize.height) / 2, beforeSize.width, beforeSize.height);
-    doc.addImage(beforeImg.src, "JPEG", margin + imageWidth + 18 + (imageWidth - afterSize.width) / 2, y + (imageHeight - afterSize.height) / 2, afterSize.width, afterSize.height);
-
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(10);
-    doc.setTextColor(71, 85, 105);
-    doc.text("AI-generated design preview. Actual colors, materials and finished results may vary.", margin, y + imageHeight + 15, { maxWidth: pageWidth - margin * 2 });
-
-    y += imageHeight + 42;
-
-    doc.setFillColor(239, 246, 255);
-    doc.roundedRect(margin, y, pageWidth - margin * 2, 82, 14, 14, "F");
-
-    y += 24;
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(15);
-    doc.setTextColor(30, 58, 138);
-    doc.text("Ready for a Free Cabinet Estimate?", margin + 20, y);
-
-    y += 20;
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(11);
-    doc.setTextColor(55, 65, 81);
-    doc.text("Contact " + KV_COMPANY.companyName + " at " + KV_COMPANY.phone + " to review this design and discuss your project.", margin + 20, y, { maxWidth: pageWidth - margin * 2 - 40 });
-
-    y += 18;
-    doc.text("Website: " + KV_COMPANY.estimateUrl, margin + 20, y);
-
+    const logoElement=document.getElementById("kv_logo");
+    const logoSrc=KV_COMPANY.logoUrl||(logoElement&&logoElement.src?logoElement.src:"");
+    const logo=await loadImageAsDataUrlForPdf(logoSrc);
+    if(!window.KpmDesignPacket){status.innerText="PDF layout is still loading. Please try again.";return;}
+    window.KpmDesignPacket.render(doc,{company:KV_COMPANY,product:"cabinet",showroom:false,logo,
+      clientHeading:"Client / Project Information",clientRows:[[["Prepared for",clientName],["Date",packetDate]],[["Phone",clientPhone],["Email",clientEmail]],[["Project address",projectAddress]],[["Prepared by",salesperson],["Project total",projectTotal]],...(projectNotes&&projectNotes!=="-"?[[["Project notes",projectNotes]]]:[])],
+      design:[["Upper Cabinet Color",upperColorText],["Base Cabinet Color",baseColorText],["Door Style",doorStyleText],["Hardware",hardwareText],["Countertops",countertopTextPdf],["Backsplash",backsplashTextPdf],["Flooring",flooringTextPdf]],before:afterImg.src,after:beforeImg.src});
     doc.save((clientName && clientName !== "-" ? clientName.replace(/[^a-z0-9-_]+/gi, "-").replace(/-+/g, "-") + "-" : "") + "kitchen-design-packet.pdf");
   }
 
