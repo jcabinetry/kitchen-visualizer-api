@@ -232,10 +232,11 @@ function normalizeCustomer(input = {}, existing = null) {
 
   return {
     companyKey,
+    accountType: (source.accountType ?? existingSource?.accountType) === "internal" ? "internal" : "customer",
     companyName: textValue(source.companyName, existingSource?.companyName, companyKey),
     status,
     monthlyLimit: toPositiveInteger(source.monthlyLimit ?? existingSource?.monthlyLimit),
-    monthlyPrice: toMoneyNumber(source.monthlyPrice ?? source.price ?? source.subscriptionPrice ?? existingSource?.monthlyPrice ?? existingSource?.price ?? existingSource?.subscriptionPrice, 0),
+    monthlyPrice: (source.accountType ?? existingSource?.accountType) === "internal" ? 0 : toMoneyNumber(source.monthlyPrice ?? source.price ?? source.subscriptionPrice ?? existingSource?.monthlyPrice ?? existingSource?.price ?? existingSource?.subscriptionPrice, 0),
     plan: textValue(source.plan, existingSource?.plan),
     packageVersion: textValue(source.packageVersion, existingSource?.packageVersion),
     contact: {
@@ -388,19 +389,26 @@ export async function getCustomer(companyKey,{resolve=resolveDemoAccess,read=rea
   return read(companyKey);
 }
 
-export async function saveCustomer(input) {
+export async function saveCustomer(input, options = {}) {
   if(isReservedDemoKey(cleanCompanyKey(input.companyKey)))throw Error("Demo templates are not customer accounts.");
-  const redis = getRedis();
-  const existing = input.companyKey ? await getCustomer(input.companyKey) : null;
+  const redis = options.redis ?? getRedis();
+  const existing = input.companyKey ? await (options.read ?? getCustomer)(input.companyKey) : null;
+  const accountType = input.accountType ?? existing?.accountType ?? "customer";
+  if (!["internal","customer"].includes(accountType)) throw Error("Invalid account type.");
+  if (existing && accountType !== existing.accountType) throw Error("Changing an established account type requires a billing and commission review. Create new internal accounts separately.");
+  if (accountType === "internal") {
+    if (/^sales-/.test(cleanCompanyKey(input.companyKey))) throw Error("House account keys cannot use the reserved sales prefix.");
+    input = {...input,accountType,plan:"Complete Package",packageVersion:PACKAGE_VERSION,monthlyPrice:0,monthlyLimit:input.monthlyLimit ?? existing?.monthlyLimit ?? 250};
+  }
   const newPlan=standardPlan(input.plan);
   // Only new customers or explicit plan changes adopt the new schedule. Other edits keep existing terms.
   const changedPlan=!!newPlan&&(!existing||String(existing.plan)!==String(input.plan));
   const legacyOnboarding=Object.hasOwn(input,"packageVersion")&&input.packageVersion!==PACKAGE_VERSION;
-  if(changedPlan&&!legacyOnboarding) input={...input,plan:newPlan.name,monthlyLimit:newPlan.limit,monthlyPrice:newPlan.price,packageVersion:PACKAGE_VERSION};
+  if(accountType!=="internal"&&changedPlan&&!legacyOnboarding) input={...input,plan:newPlan.name,monthlyLimit:newPlan.limit,monthlyPrice:newPlan.price,packageVersion:PACKAGE_VERSION};
   const customer = normalizeCustomer(input, existing);
   if(isReservedDemoKey(customer.companyKey))throw Error("Demo templates are not customer accounts.");
 
-  await writeCustomer(redis, customer);
+  await (options.write ?? writeCustomer)(redis, customer);
 
   return customer;
 }
