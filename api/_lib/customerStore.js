@@ -393,6 +393,10 @@ export async function saveCustomer(input, options = {}) {
   if(isReservedDemoKey(cleanCompanyKey(input.companyKey)))throw Error("Demo templates are not customer accounts.");
   const redis = options.redis ?? getRedis();
   const existing = input.companyKey ? await (options.read ?? getCustomer)(input.companyKey) : null;
+  if(options.createOnly){
+    if(/^sales-/.test(cleanCompanyKey(input.companyKey)))throw Error("The sales prefix is reserved for sales onboarding. Use Generate Key or enter a different key.");
+    if(existing)throw Error("Company key already exists. Use Generate Key to create a new key instead of replacing an existing customer.");
+  }
   const accountType = input.accountType ?? existing?.accountType ?? "customer";
   if (!["internal","customer"].includes(accountType)) throw Error("Invalid account type.");
   if (existing && accountType !== existing.accountType) throw Error("Changing an established account type requires a billing and commission review. Create new internal accounts separately.");
