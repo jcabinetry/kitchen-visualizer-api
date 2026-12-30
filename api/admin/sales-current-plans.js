@@ -15,7 +15,7 @@ export default async function handler(req,res){
  try{
   const rows=await Promise.all([...new Set(keys)].map(async companyKey=>{
    const c=await getCustomer(companyKey);
-   return {companyKey,account:c?.companyKey===companyKey?{status:c.status,plan:c.plan,monthlyPrice:c.monthlyPrice}:null};
+   return {companyKey,account:c?.companyKey===companyKey?{status:c.status,plan:c.plan,monthlyPrice:c.monthlyPrice,accountType:c.accountType||"customer"}:null};
   }));
   return res.json({rows});
  }catch{return res.status(503).json({error:"Current plans unavailable"})}
