@@ -56,7 +56,7 @@ export async function productAction(ref,action,body={}){
  if(!c||c.status!=="active"||String(c.createdAt||"")!==String(ref.createdAt||""))throw Error("Product account inactive or changed.");
  if(action==="snapshot"){
   const usage=await getCustomerUsage(c.companyKey);
-  return {ref:identity(c),name:c.companyName,...(body.includeBranding===true?{branding:portalBranding(c)}:{}),plan:c.plan,packageVersion:c.packageVersion||"",price:c.monthlyPrice,limit:c.monthlyLimit,usage,renewalDate:c.billing?.renewalDate||"",billingStatus:c.billing?.status||"",email:c.contact?.email||c.email||"",website:c.public?.websiteUrl||c.websiteUrl||"",leadCount:Number(await getRedis().zcard(index(c))),unreadCount:Number(await getRedis().scard(unreadKey(c))),newCount:Number(await getRedis().scard(newKey(c)))};
+  return {ref:identity(c),name:c.companyName,...(body.includeBranding===true?{branding:portalBranding(c)}:{}),plan:c.plan,accountType:c.accountType||"customer",packageVersion:c.packageVersion||"",price:c.monthlyPrice,limit:c.monthlyLimit,usage,renewalDate:c.billing?.renewalDate||"",billingStatus:c.billing?.status||"",email:c.contact?.email||c.email||"",website:c.public?.websiteUrl||c.websiteUrl||"",leadCount:Number(await getRedis().zcard(index(c))),unreadCount:Number(await getRedis().scard(unreadKey(c))),newCount:Number(await getRedis().scard(newKey(c)))};
  }
  if(action==="list")return {rows:await readInquiries(c,{offset:Math.max(0,Math.min(100000,Number(body.offset)||0)),limit:75}),total:Number(await getRedis().zcard(index(c)))};
  if(action==="detail"){
