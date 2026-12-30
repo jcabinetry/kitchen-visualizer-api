@@ -414,17 +414,17 @@ const KV_COMPANY = {
 
   <div class="jcr-card">
     <label for="lead_name">Your Name</label>
-    <input type="text" id="lead_name" placeholder="Name">
+    <input type="text" id="lead_name" autocomplete="name" placeholder="Name">
   </div>
 
   <div class="jcr-card">
     <label for="lead_phone">Phone Number</label>
-    <input type="tel" id="lead_phone" placeholder="Phone">
+    <input type="tel" id="lead_phone" autocomplete="tel" placeholder="Phone">
   </div>
 
   <div class="jcr-card">
     <label for="lead_email">Email Address</label>
-    <input type="email" id="lead_email" placeholder="Email">
+    <input type="email" id="lead_email" autocomplete="email" placeholder="Email">
   </div>
 
   <div class="jcr-card">
@@ -2211,8 +2211,15 @@ It should look like the existing doors, drawers, and cabinet faces were professi
     const reviewGrid=document.createElement("div"); reviewGrid.className="kv-lead-review-grid";
     reviewGrid.innerHTML='<div><div class="kv-lead-review-photo" id="kv_lead_review_photo">Upload photo</div></div><div><div class="kv-summary-list" id="kv_lead_review_summary"></div></div>';
     reviewBody.appendChild(reviewGrid);
-    const contactPanel=document.createElement("div"); contactPanel.className="kv-premium-panel"; contactPanel.style.marginTop="18px"; contactPanel.innerHTML='<p class="kv-premium-eyebrow">Contact Info</p>';
-    const contactGrid=document.createElement("div"); contactGrid.className="kv-lead-grid-two"; contactPanel.appendChild(contactGrid); moveAll(leadCards, contactGrid); reviewBody.appendChild(contactPanel);
+    const contactPanel=document.createElement("section"); contactPanel.className="kv-premium-panel kpm-contact-panel"; contactPanel.setAttribute("aria-labelledby","kpm-contact-heading"); contactPanel.innerHTML='<h3 class="kpm-contact-heading" id="kpm-contact-heading">Contact Information</h3>';
+    const contactGrid=document.createElement("div"); contactGrid.className="kpm-contact-grid";
+    const disclosure=leadCards.map(card=>card.querySelector(".kpm-disclosure")).find(Boolean);
+    if(disclosure){disclosure.classList.add("kpm-contact-privacy");contactPanel.appendChild(disclosure);}
+    const consent=leadCards.map(card=>card.querySelector("#kpm_share_lead_photos")).find(Boolean)?.closest("label");
+    leadCards.forEach((card,index)=>{card.classList.add("kpm-contact-field");if(index>=2)card.classList.add("kpm-contact-full");contactGrid.appendChild(card);});
+    contactPanel.appendChild(contactGrid);
+    if(consent){consent.classList.add("kpm-contact-consent");contactPanel.appendChild(consent);}
+    reviewBody.appendChild(contactPanel);
     const generateHolder=document.createElement("div");
     generateHolder.className="kv-lead-review-actions";
     if(generateWrap) generateHolder.appendChild(generateWrap);
@@ -2350,6 +2357,25 @@ It should look like the existing doors, drawers, and cabinet faces were professi
 })();
 </script>
 <script defer src="/qr-photo-bridge.js?v=4" data-app="cabinet"></script>
+<style id="kpm-contact-layout-v1">
+/* Lead contact form: one compact, responsive section. Scoped to the lead form. */
+.kpm-contact-panel{box-sizing:border-box;min-width:0;margin-top:18px;padding:clamp(16px,3vw,24px)!important;border:1px solid var(--kv-border,#dbe5f1)!important;border-radius:20px!important;background:#fff!important;box-shadow:none!important;container-type:inline-size}
+.kpm-contact-panel .kpm-contact-heading{margin:0 0 14px!important;color:var(--kv-text,#0f172a)!important;font-size:20px!important;font-weight:750!important;line-height:1.25;letter-spacing:-.015em!important;text-transform:none!important}
+.kpm-contact-panel .kpm-contact-privacy{margin:0 0 18px!important;padding:11px 13px!important;border:1px solid #d7e2eb!important;border-radius:10px!important;background:#f5f8fb!important;color:#334155!important;font-size:13px!important;line-height:1.55!important;font-weight:400!important;text-align:left!important}
+.kpm-contact-panel .kpm-contact-privacy a{color:#075985!important;text-decoration:underline!important;font-weight:600!important}
+.kpm-contact-panel .kpm-contact-grid{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:16px!important;align-items:start!important}
+.kpm-contact-panel .kpm-contact-field{box-sizing:border-box;display:grid!important;gap:7px!important;width:100%!important;min-width:0;margin:0!important;padding:0!important;background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;backdrop-filter:none!important}
+.kpm-contact-panel .kpm-contact-field.kpm-contact-full{grid-column:1/-1!important}
+.kpm-contact-panel .kpm-contact-field>label{display:block!important;margin:0!important;padding:0!important;font-size:14px!important;line-height:1.4!important;font-weight:650!important;color:var(--kv-text,#111827)!important;letter-spacing:0!important;text-transform:none!important}
+.kpm-contact-panel .kpm-contact-field>input,.kpm-contact-panel .kpm-contact-field>textarea{box-sizing:border-box!important;display:block!important;min-width:0;width:100%!important;min-height:46px!important;border:1px solid #cbd5e1!important;border-radius:10px!important;background:#fff;color:#111827!important;font-family:inherit!important;font-size:16px!important;font-weight:400!important;padding:12px 13px!important;line-height:1.4!important;margin:0!important}
+.kpm-contact-panel .kpm-contact-field>textarea{min-height:92px!important;resize:vertical!important}
+.kpm-contact-panel .kpm-contact-field>input:focus,.kpm-contact-panel .kpm-contact-field>textarea:focus{border-color:var(--kv-primary,#2563eb)!important;outline:2px solid var(--kv-primary,#2563eb)!important;outline-offset:2px!important}
+.kpm-contact-panel .kpm-contact-consent{box-sizing:border-box;display:flex!important;align-items:flex-start!important;gap:10px!important;margin:16px 0 0!important;padding:13px 0 0!important;border-top:1px solid #e2e8f0!important;width:100%!important;font-size:13px!important;line-height:1.55!important;font-weight:400!important;color:#334155!important;text-transform:none!important;letter-spacing:0!important;cursor:pointer}
+.kpm-contact-panel .kpm-contact-consent input[type=checkbox]{appearance:auto!important;flex:0 0 18px!important;width:18px!important;height:18px!important;min-width:18px!important;min-height:18px!important;margin:2px 0 0!important;padding:0!important;accent-color:var(--kv-primary,#2563eb);cursor:pointer}
+.kpm-contact-panel .kpm-contact-consent input[type=checkbox]:focus-visible{outline:2px solid #075985;outline-offset:3px}
+@container (max-width:460px){.kpm-contact-panel .kpm-contact-grid{grid-template-columns:minmax(0,1fr)!important;gap:13px!important}}
+@media(max-width:620px){.kpm-contact-panel .kpm-contact-grid{grid-template-columns:minmax(0,1fr)!important;gap:13px!important}}
+</style>
 </body>
 </html>
 
