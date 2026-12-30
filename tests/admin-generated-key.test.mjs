@@ -1,0 +1,38 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {webcrypto} from "node:crypto";
+import {runInNewContext} from "node:vm";
+import {saveCustomer} from "../api/_lib/customerStore.js";
+const html=readFileSync(new URL("../public/admin.html",import.meta.url),"utf8");
+const source=html.slice(html.indexOf("function makeAdminCompanyKey()"),html.indexOf("function updateHelper()"));
+test("new admin keys use 96 random bits and never change saved keys",()=>{
+ const fields={companyKey:{value:"",disabled:false},generateCompanyKeyButton:{},companyKeyHint:{}};
+ const state={selectedKey:"",customers:[]};
+ const ctx={window:{crypto:webcrypto},Uint8Array,Array,state,field:id=>fields[id],updateHelper:()=>{},setStatus:m=>{throw Error(m)}};
+ runInNewContext(source,ctx);
+ const keys=new Set(Array.from({length:500},()=>ctx.makeAdminCompanyKey()));
+ assert.equal(keys.size,500);
+ for(const key of keys)assert.match(key,/^admin-[a-f0-9]{24}$/);
+ ctx.generateCompanyKey();const first=fields.companyKey.value;assert.match(first,/^admin-[a-f0-9]{24}$/);
+ ctx.generateCompanyKey();assert.notEqual(first,fields.companyKey.value);
+ state.selectedKey="old-3333";fields.companyKey.value=state.selectedKey;
+ ctx.setCompanyKeyEditing(true);ctx.generateCompanyKey();
+ assert.equal(fields.companyKey.value,"old-3333");assert.equal(fields.generateCompanyKeyButton.hidden,true);
+ assert.match(html,/setStatus\(""\);generateCompanyKey\(\)/);
+ assert.match(html, /!state.selectedKey\?\{createOnly:true\}/);
+});
+test("create-only cannot replace another customer or claim sales namespace; normal sales still works",async()=>{
+ const existing={companyKey:"old-3333",companyName:"Existing",accountType:"customer"};
+ let writes=0;
+ const fake={redis:{},read:async()=>existing,write:async()=>{writes++},createOnly:true};
+ await assert.rejects(saveCustomer({companyKey:"old-3333",companyName:"Accidental overwrite"},fake),/already exists/);
+ assert.equal(writes,0);
+ const fresh={...fake,read:async()=>null};
+ await assert.rejects(saveCustomer({companyKey:"sales-123abc"},fresh),/reserved for sales onboarding/);
+ assert.equal(writes,0);
+ const created=await saveCustomer({companyKey:"admin-0123456789abcdef01234567",companyName:"New",plan:"Complete Package"},fresh);
+ assert.equal(created.companyKey,"admin-0123456789abcdef01234567");assert.equal(writes,1);
+ const sales=await saveCustomer({companyKey:"sales-0123456789abcdef01234567",companyName:"Sales",plan:"Complete Package"},{...fresh,createOnly:false});
+ assert.equal(sales.companyKey,"sales-0123456789abcdef01234567");assert.equal(writes,2);
+});
